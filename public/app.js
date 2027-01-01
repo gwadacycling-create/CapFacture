@@ -1,0 +1,741 @@
+import { $, esc, money, compact, date, decimal, total, names, clientTypes, statusNames, ranges, paths,
+  icon, button, tagged, avatar, link, empty, select, selectField, interval, shiftMonth, shiftDay, mailto } from './ui.js';
+import { recordForm, documentForm, movementForm, decisionForm, settingsForm, settingsPayload, expenseFamilies } from './forms.js';
+import { countryChoices } from './country.mjs';
+import { supplierRows, supplierPage, comparisonPage, referenceForm, referenceDetail } from './supplier-ui.js';
+import { productRows, productPage, refsFor } from './product-ui.js';
+import { bindProductPage, historyDetail } from './product-scenario.js';
+import { fiscalPage, bindFiscalPage, rateForm } from './fiscal-ui.js';
+import { markets, channels } from './purchase-cost.mjs';
+import { purchaseOrderForm, purchaseOrderPage } from './purchase-order-ui.js';
+
+const url = new URL(location.href);
+let mode = url.searchParams.get('mode') === 'live' ? 'live' : 'demo';
+let state;
+let period = 'six';
+let reportPeriod = 'year';
+let search = '';
+let filter = '';
+let archives = false;
+let mobileMenu = false;
+let toastTimer;
+const catalogFilter = {market:'GP',channel:'b2c',sort:'name',category:''};
+const dialog = $('#dialog');
+const byId = (list, id) => list.find(item => item.id === id);
+const issuedSales = () => state.docs.filter(doc => doc.number && doc.kind !== 'quote');
+const docsFor = kind => sortedDocs(state.docs.filter(doc => kind === 'quotes' ? doc.kind === 'quote' : doc.kind !== 'quote'));
+const sortedDocs = list => [...list].sort((a,b) => (b.issued || b.created).localeCompare(a.issued || a.created) ||
+  (b.number || '').localeCompare(a.number || ''));
+const current = () => {
+  const [route, id, selection] = location.hash.slice(1).split('/');
+  return { route: Object.hasOwn(paths, route) ? route : 'dashboard', id, selection };
+};
+const go = path => {
+  if (location.hash === '#' + path) render();
+  else location.hash = path;
+};
+const base = () => '/api/' + mode + '/';
+const exists = (list, id) => byId(list, id) || {};
+const main = $('#main');
+window.addEventListener('message', event => {
+  if (event.origin !== location.origin || event.data?.type !== 'capfacture:document-size') return;
+  const height = event.data.height;
+  if (!Number.isFinite(height) || height < 300 || height > 300000) return;
+  const frame = $('.document-preview', main);
+  if (frame?.contentWindow === event.source) frame.style.height = Math.ceil(height) + 'px';
+});
+const layout = menu => menu.map(route => {
+  const active = current().route === route;
+  return `<a href="#${route}" class="nav-link${active ? ' active' : ''}" ${active ? 'aria-current="page"' : ''}>
+    ${icon(route,19)}<span>${paths[route]}</span></a>`;
+}).join('');
+
+async function api(path, method = 'GET', data, signal) {
+  const request = { method, headers: {}, signal };
+  if (method !== 'GET' || path.startsWith('companies?')) request.headers['X-CapFacture'] = '1';
+  if (data !== undefined) {
+    request.headers['Content-Type'] = 'application/json';
+    request.body = JSON.stringify(data);
+  }
+  const response = await fetch(base() + path, request);
+  const result = await response.json();
+  if (!response.ok) {
+    const error = new Error(result.error || 'Impossible de terminer l’action.');
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+async function load() { state = await api('state'); }
+function message(text, error = false) {
+  clearTimeout(toastTimer);
+  const toast = $('#toast');
+  toast.className = 'toast visible' + (error ? ' error' : '');
+  toast.innerHTML = icon(error ? 'alert' : 'check',18) + '<span>' + esc(text) + '</span>';
+  toastTimer = setTimeout(() => { toast.className = 'toast'; }, 4700);
+}
+async function mutate(path, method, data, feedback) {
+  const result = await api(path, method, data);
+  await load();
+  render();
+  if (feedback) message(feedback);
+  return result;
+}
+function context() {
+  return { state, formDialog, mutate, go, message,
+    companySearch: (query, signal) => api('companies?' + query, 'GET', undefined, signal) };
+}
+
+function formDialog(title, body, submit, onSubmit, wide = false, hint = '') {
+  if (dialog.open) dialog.close();
+  dialog.className = 'dialog' + (wide ? ' dialog-wide' : '');
+  dialog.innerHTML = `<div class="dialog-head"><div><h2 id="dialog-title">${esc(title)}</h2>${hint ? '<p>' + esc(hint) + '</p>' : ''}</div>
+    <button class="icon-btn" type="button" data-action="close" aria-label="Fermer">${icon('close')}</button></div>
+    <form><div class="dialog-body">${body}</div>${onSubmit ?
+      `<footer class="dialog-footer"><p class="form-error" data-error role="alert"></p>
+        <div>${button('Annuler','close')}<button class="btn primary" type="submit">${esc(submit)}</button></div></footer>` : ''}</form>`;
+  const form = $('form', dialog);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!onSubmit) return;
+    const submit = $('button[type="submit"]', form);
+    const error = $('[data-error]', form);
+    if (submit.disabled) return;
+    submit.disabled = true;
+    error.textContent = '';
+    try {
+      await onSubmit(form);
+      if (dialog.open && dialog.contains(form)) dialog.close();
+    } catch (issue) { error.textContent = issue.message; }
+    finally { submit.disabled = false; }
+  });
+  dialog.showModal();
+  return form;
+}
+
+function heading(title, subtitle, controls = '') {
+  return `<div class="page-heading"><div><h1>${esc(title)}</h1>${subtitle ? '<p>' + esc(subtitle) + '</p>' : ''}</div>
+    ${controls ? '<div class="heading-actions">' + controls + '</div>' : ''}</div>`;
+}
+const actionId = id => 'data-id="' + esc(id) + '"';
+const newRecord = (label, kind) => button(label, 'new-record', 'plus', 'primary', 'data-kind="' + kind + '"');
+const newDoc = (label, kind, primary = true) => button(label, 'new-doc', 'plus', primary ? 'primary' : '', 'data-kind="' + kind + '"');
+
+function menu() {
+  const label = mode === 'demo' ? 'Atelier Méridien' : state.settings.tradeName || state.settings.name || 'Mon entreprise';
+  $('#sidebar').innerHTML = `<a class="brand" href="#dashboard"><img src="/icon.svg" width="38" height="38" alt="">
+    <span><strong>CapFacture</strong><small>Gestion & facturation</small></span></a>
+    <div class="side-business">${avatar(label,0)}<div><strong>${esc(label)}</strong><small>${mode === 'demo' ? 'Espace de démonstration' : 'Espace professionnel'}</small></div></div>
+    <div class="nav-list"><div class="nav-group"><p>Ventes</p>${layout(['dashboard','quotes','invoices','clients','catalog'])}</div>
+    <div class="nav-group"><p>Activité</p>${layout(['suppliers','projects','tasks','expenses','reports'])}</div></div>
+    <div class="side-footer">${layout(['settings'])}
+      ${button(mode === 'demo' ? 'Passer en mode réel' : 'Ouvrir la démonstration','switch','external','switch-mode')}
+    </div>`;
+  $('#shell').classList.toggle('show-sidebar', mobileMenu);
+}
+function topbar() {
+  const route = current().route;
+  const label = mode === 'demo' ? 'CapFacture Démo' : state.settings.tradeName || state.settings.name || 'CapFacture';
+  $('#top').innerHTML = `<div class="breadcrumbs">
+      <button class="icon-btn mobile-button" data-action="menu" aria-label="Menu" aria-expanded="${mobileMenu}">${icon('menu')}</button>
+      <span>Gestion commerciale</span><span class="crumb-mark">/</span><strong>${paths[route]}</strong>
+    </div><div class="top-actions"><button class="top-search" type="button" data-action="global-search">
+    ${icon('search',17)}<span>Rechercher</span><kbd>Ctrl K</kbd></button>
+    <span class="workspace-pill">${mode === 'demo' ? 'Démo' : 'Local'}</span>${avatar(label,0)}</div>`;
+}
+
+function monthBuckets(range) {
+  const today = state.today;
+  if (range === 'month') {
+    return [1,8,15,22,29].filter(day => day <= Number(today.slice(8))).map((day, i) => ({
+      key: today.slice(0,7) + '-' + String(day).padStart(2,'0'), title: String(day), week: i
+    }));
+  }
+  const count = range === 'six' ? 6 : range === 'year' ? Number(today.slice(5,7)) : 12;
+  const formatter = new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC' });
+  return Array.from({ length: count }, (_, index) => {
+    const start = shiftMonth(today, index - count + 1);
+    return { key: start.slice(0,7), title: formatter.format(new Date(start)).replace('.', '') };
+  });
+}
+function plottedKey(day, range) {
+  return range === 'month' ? day.slice(0,7) + '-' + String((Math.ceil(Number(day.slice(8))/7) - 1) * 7 + 1).padStart(2,'0') : day.slice(0,7);
+}
+function chart(range) {
+  const months = monthBuckets(range);
+  const net = new Map(months.map(month => [month.key, { sales: 0, cash: 0 }]));
+  for (const doc of issuedSales()) {
+    const bucket = net.get(plottedKey(doc.issued, range));
+    if (bucket) bucket.sales += doc.totals.ht * (doc.kind === 'credit' ? -1 : 1);
+  }
+  for (const payment of state.payments) {
+    const bucket = net.get(plottedKey(payment.date, range));
+    if (bucket) bucket.cash += payment.amount;
+  }
+  const records = [...net.values()];
+  const values = records.flatMap(entry => [entry.sales, entry.cash]);
+  const step = Math.max(10000, Math.ceil(Math.max(10000, ...values.map(Math.abs)) / 300000) * 100000);
+  const min = Math.min(0, ...values) < 0 ? Math.floor(Math.min(...values) / step) * step : 0;
+  const max = Math.max(step * 3, Math.ceil(Math.max(...values) / step) * step);
+  const top = 14, bottom = 190, left = 74, right = 677;
+  const xy = (value, axis) => axis === 'y' ? bottom - (value - min) / (max - min) * (bottom-top) :
+    months.length === 1 ? (right+left)/2 : left + 20 + value * (right-left-40)/(months.length-1);
+  const line = label => records.map((entry,i) => xy(i,'x').toFixed(2) + ',' + xy(entry[label],'y').toFixed(2)).join(' ');
+  const p = line('sales');
+  const grid = Array.from({length: 4}, (_, i) => {
+    const value = min + (max-min)*i/3;
+    const y = xy(value, 'y');
+    return `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="#e6ebe7" stroke-dasharray="3 4"/>
+      <text x="${left-12}" y="${y+4}" text-anchor="end">${esc(compact(value))} €</text>`;
+  }).join('');
+  return `<svg class="trend-chart" viewBox="0 0 690 225" role="img" aria-label="Évolution du montant facturé hors taxes et encaissé toutes taxes comprises">
+    <defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#9ad0b7" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#d8efe0" stop-opacity=".06"/></linearGradient></defs>
+    ${grid}<polygon points="${xy(0,'x')},${xy(0,'y')} ${p} ${xy(months.length-1,'x')},${xy(0,'y')}" fill="url(#chartFill)"/>
+    <polyline points="${p}" fill="none" stroke="#277858" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline points="${line('cash')}" fill="none" stroke="#a57730" stroke-width="2" stroke-dasharray="4 5" stroke-linecap="round"/>
+    ${months.map((month,i) => `<g><circle cx="${xy(i,'x')}" cy="${xy(records[i].sales,'y')}" r="3.3" fill="#277858"><title>
+    ${esc(month.title + ' · Facturé ' + money(records[i].sales) + ' HT · Encaissé ' + money(records[i].cash) + ' TTC')}</title></circle>
+    <text x="${xy(i,'x')}" y="214" text-anchor="middle">${esc(month.title)}</text></g>`).join('')}</svg>`;
+}
+
+function ranking(sales, maximum = 5) {
+  const clients = new Map();
+  for (const doc of sales) {
+    const current = clients.get(doc.clientId) || { id: doc.clientId, name: exists(state.clients,doc.clientId).name || doc.buyer.name, ht: 0, count: 0 };
+    current.ht += doc.totals.ht * (doc.kind === 'credit' ? -1 : 1);
+    if (doc.kind !== 'credit') current.count++;
+    clients.set(doc.clientId, current);
+  }
+  return [...clients.values()].filter(item => item.ht > 0).sort((a,b) => b.ht - a.ht || a.name.localeCompare(b.name)).slice(0,maximum);
+}
+function rankingCard(sales) {
+  const ranks = ranking(sales, 4);
+  return `<section class="card rank-card"><div class="card-head"><div><h2>Meilleurs clients</h2><p>Facturé HT, déduction faite des avoirs</p></div>
+    <span class="card-symbol">${icon('clients',19)}</span></div>
+    ${ranks.length ? `<div class="ranking">${ranks.map((customer,i) =>
+      `<a class="rank-line" href="#clients/${esc(customer.id)}">${avatar(customer.name,i)}
+       <span class="rank-name"><strong>${esc(customer.name)}</strong><span class="rank-track"><i style="width:${Math.max(3,customer.ht/ranks[0].ht*100)}%"></i></span></span>
+       <strong>${money(customer.ht)}</strong></a>`).join('')}</div>` :
+      empty('Aucun client facturé', 'Le classement se remplit à l’émission des factures.')}
+    <div class="card-footer">${link('Voir les clients','clients')}</div></section>`;
+}
+
+function metric(title, value, caption, glyph, theme) {
+  return `<div class="card metric"><div class="metric-head"><span>${esc(title)}</span>
+    <span class="metric-icon ${theme}">${icon(glyph,19)}</span></div><strong>${money(value)}</strong><p>${esc(caption)}</p></div>`;
+}
+
+function dashboard() {
+  const bounds = interval(state.today, period);
+  const sales = issuedSales().filter(doc => bounds.includes(doc.issued));
+  const invoices = issuedSales().filter(doc => doc.kind !== 'credit' && doc.balance > 0);
+  const late = invoices.filter(doc => doc.status === 'late');
+  const receipts = state.payments.filter(payment => bounds.includes(payment.date));
+  const name = mode === 'live' ? state.settings.tradeName || state.settings.name : '';
+  return heading(name ? 'Tableau de bord · ' + name : 'Tableau de bord',
+    'Suis tes ventes, tes règlements et tes clients.', select('period',Object.entries(ranges),period,'data-period aria-label="Période du tableau de bord"') +
+    newDoc('Nouveau devis','quote',false) + newDoc('Nouvelle facture','invoice')) +
+    (mode === 'live' && !state.settings.siren ? `<div class="info-box setup"><span>Complète le profil de ton entreprise pour pouvoir émettre des documents.</span>${link('Configurer','settings')}</div>` : '') +
+    `<section class="hero"><div class="hero-lines"></div><div class="hero-copy"><span>${icon('reports',17)} Suivi commercial</span>
+      <h2>Ton activité en un coup d’œil</h2><p>Devis en cours, paiements et échéances à suivre.</p></div>
+      <a class="hero-link" href="#invoices">Voir les factures ${icon('external',16)}</a></section>
+    <section class="metrics" aria-label="Indicateurs de facturation">
+    ${metric('Facturé HT',total(sales,doc => doc.totals.ht*(doc.kind==='credit'?-1:1)),'Avoirs déduits sur la période','reports','mint')}
+    ${metric('Encaissé TTC',total(receipts,payment => payment.amount),'Règlements nets sur la période','cash','mint')}
+    ${metric('À encaisser TTC',total(invoices,doc => doc.balance),invoices.length + ' facture(s) ouverte(s), toutes dates','time','sand')}
+    ${metric('En retard TTC',total(late,doc => doc.balance),late.length + ' facture(s) échue(s), toutes dates','alert','rose')}
+    </section>
+    <div class="dashboard-grid"><section class="card chart-card"><div class="card-head"><div>
+    <h2>Évolution de l’activité</h2><p>Facturation et règlements par mois ou par semaine</p></div>
+    <span class="card-symbol">${icon('reports',19)}</span></div>
+    <div class="chart-body">${chart(period)}</div><div class="legend"><span><i></i> Facturé HT</span><span><i></i> Encaissé TTC</span>
+    ${period === 'all' ? '<span>Graphique sur les 12 derniers mois</span>' : ''}</div></section>${rankingCard(sales)}</div>
+    <section class="card recent"><div class="card-head"><div><h2>Documents récents</h2><p>Devis, factures et avoirs</p></div>${link('Toutes les factures','invoices')}</div>
+    ${docsTable(sortedDocs(state.docs).slice(0,5),true)}</section>`;
+}
+
+function docsTable(docs, concise = false) {
+  if (!docs.length) return empty('Aucun document', 'Les devis et factures apparaîtront ici.');
+  return `<div class="table-wrap"><table><thead><tr><th>Document</th><th>Client</th><th>Statut</th><th>${concise ? 'Date' : 'Date / échéance'}</th>
+    <th class="amount">Total TTC</th>${concise ? '' : '<th class="amount">À encaisser</th>'}<th><span class="sr-only">Ouvrir</span></th></tr></thead><tbody>
+    ${docs.map(doc => {
+      const href = '#' + (doc.kind === 'quote' ? 'quotes' : 'invoices') + '/' + doc.id;
+      const label = doc.kind === 'quote' && doc.status === 'issued' && doc.due < state.today ? 'Expiré' : undefined;
+      const status = label ? 'late' : doc.status;
+      return `<tr><td><a class="cell-title" href="${href}">${esc(doc.title)}</a><small>${esc(doc.number || names[doc.kind])}</small></td>
+        <td>${esc(doc.buyer.name)}</td><td>${tagged(status,label)}</td><td>${date(doc.issued || doc.created)}
+        ${!concise && doc.due ? '<small>' + date(doc.due) + '</small>' : ''}</td>
+        <td class="amount strong">${money(doc.totals.gross * (doc.kind === 'credit' ? -1 : 1))}</td>
+        ${!concise ? '<td class="amount">' + (doc.number && !['quote','credit'].includes(doc.kind) ? money(doc.balance) : '—') + '</td>' : ''}
+        <td><a class="icon-link" href="${href}" aria-label="Ouvrir ${esc(doc.title)}">${icon('right',17)}</a></td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+function matched(...values) {
+  const needle = search.toLocaleLowerCase('fr').trim();
+  return !needle || values.join(' ').toLocaleLowerCase('fr').includes(needle);
+}
+function listFilter(placeholder, entries = [], extra = '', filterLabel = 'Tous les statuts') {
+  return `<div class="list-filters"><label class="inline-search">${icon('search',17)}
+  <input type="search" value="${esc(search)}" data-list-search placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></label>
+  ${entries.length ? select('status',entries,filter,'data-filter aria-label="' + esc(filterLabel) + '"',filterLabel) : ''}${extra}</div>`;
+}
+function docListing(route) {
+  const quote = route === 'quotes';
+  return heading(paths[route], quote ? 'Prépare tes offres et suis les réponses de tes clients.' : 'Émets tes factures et suis les règlements.',
+    newDoc(quote ? 'Nouveau devis' : 'Nouvelle facture', quote ? 'quote' : 'invoice')) +
+    `<section class="card">${listFilter('Rechercher un document', (quote ? ['draft','issued','accepted','refused','expired'] :
+      ['draft','issued','partial','paid','late','credited','refundDue']).map(key => [key, statusNames[key] || 'Expiré']))}
+    <div data-list-content>${docResults(route)}</div></section>`;
+}
+function docResults(route) {
+  return docsTable(docsFor(route).filter(doc => {
+    const status = route === 'quotes' && doc.status === 'issued' && doc.due < state.today ? 'expired' : doc.status;
+    return matched(doc.title, doc.number, doc.buyer.name, names[doc.kind]) && (!filter || status === filter);
+  }));
+}
+
+function docDetail(doc) {
+  const quote = doc.kind === 'quote';
+  const credit = doc.kind === 'credit';
+  const links = state.docs.filter(item => item.sourceId === doc.id);
+  const quoteNet = total(links.filter(item => item.number && item.kind !== 'credit'), item => item.totals.gross) -
+    total(state.docs.filter(item => item.number && item.kind === 'credit' && links.some(link => item.sourceId === link.id)), item => item.totals.gross);
+  const payments = state.payments.filter(item => item.invoice === doc.id).sort((a,b) => b.date.localeCompare(a.date));
+  const controls = [];
+  if (!doc.number) {
+    controls.push(button('Modifier','edit-doc','edit','',actionId(doc.id)));
+    controls.push(button('Émettre le document','issue','check','primary',actionId(doc.id)));
+  }
+  if (doc.number && !quote && !credit && doc.balance > 0) controls.push(button('Enregistrer un règlement','receipt','cash','primary',actionId(doc.id)));
+  if (doc.number && !quote && doc.refund > 0) controls.push(button('Enregistrer un remboursement','refund','cash','primary',actionId(doc.id)));
+  const resource = base() + 'documents/' + doc.id;
+  const pdf = `<a class="btn" href="${resource}/pdf">${icon('download',17)} Télécharger le PDF</a>`;
+  const recipientView = `<a class="btn" href="${resource}/view" target="_blank" rel="noopener">${icon('external',17)} Vue destinataire</a>`;
+  const email = mailto(doc.buyer.email, (names[doc.kind] || '') + ' ' + doc.number + ' · ' + doc.title,
+    'Bonjour,\n\nVeuillez trouver ci-joint votre document ' + doc.number +
+    '.\n\n' + (doc.seller.tradeName || doc.seller.name));
+  const overdue = mailto(doc.buyer.email, 'Relance de paiement · ' + doc.number,
+    'Bonjour,\n\nLa facture ' + doc.number + ' arrivée à échéance le ' + date(doc.due) +
+    ' présente un solde de ' + money(doc.balance) + '. Peux-tu nous indiquer la date de règlement prévue ?\n\n' +
+    (doc.seller.tradeName || doc.seller.name));
+  return `<a class="text-link back-link" href="#${quote ? 'quotes' : 'invoices'}">${icon('back',17)} ${quote ? 'Tous les devis' : 'Toutes les factures'}</a>` +
+    heading(doc.title, (doc.number || 'Brouillon') + ' · ' + names[doc.kind], controls.join('')) +
+    `<div class="detail-grid"><iframe class="document-preview" title="Aperçu du document" src="${resource}/view"></iframe>
+    <div class="detail-aside"><section class="card side-card"><h2>Actions</h2>${pdf}${recipientView}
+    ${doc.number ? `<a class="btn" href="${resource}/html">${icon('download',17)} Télécharger la vue HTML</a>` : ''}
+    ${doc.status === 'paid' ? `<a class="btn" href="${resource}/pdf?copie=reglement">${icon('download',17)} Copie PDF avec règlement</a>` : ''}
+    ${doc.number ? `<a class="btn" href="${esc(email)}">${icon('mail',17)} Préparer l’e-mail</a>` : ''}
+    ${doc.number && doc.status === 'late' ? `<a class="btn" href="${esc(overdue)}">${icon('mail',17)} Préparer une relance</a>` : ''}
+    ${['quote','invoice'].includes(doc.kind) ? button('Dupliquer en brouillon','duplicate','quotes','',actionId(doc.id)) : ''}
+    ${!doc.number ? button('Supprimer le brouillon','discard','trash','danger',actionId(doc.id)) : ''}
+    ${quote && doc.state === 'issued' ? button('Enregistrer l’acceptation','accept','check','',actionId(doc.id)) +
+       button('Enregistrer le refus','refuse','close','',actionId(doc.id)) : ''}
+    ${quote && doc.state === 'accepted' && quoteNet < doc.totals.gross ?
+      [['deposit','Créer un acompte'],['progress','Créer une situation'],['final','Facturer le solde']].map(([kind,label]) =>
+        button(label,'derive','plus','','data-kind="' + kind + '" data-source="' + doc.id + '"')).join('') : ''}
+    ${!quote && !credit && doc.number && doc.credited < doc.totals.gross ? button('Créer un avoir','derive','plus','',
+      'data-kind="credit" data-source="' + doc.id + '"') : ''}</section>
+    ${!quote && !credit && doc.number ? `<section class="card side-card"><h2>Règlements</h2>
+      <dl class="small-totals"><div><dt>Net encaissé</dt><dd>${money(doc.received)}</dd></div>
+      <div><dt>Avoirs</dt><dd>${money(doc.credited)}</dd></div><div><dt>À encaisser</dt><dd>${money(doc.balance)}</dd></div>
+      ${doc.refund ? '<div><dt>À rembourser</dt><dd>' + money(doc.refund) + '</dd></div>' : ''}</dl>
+      ${payments.map(payment => `<div class="payment-item"><span>${date(payment.date)} · ${esc(payment.method)}</span><strong>${money(payment.amount)}</strong></div>`).join('')}</section>` : ''}
+    ${!credit ? `<section class="card side-card"><h2>Estimation interne</h2>
+      <dl class="small-totals"><div><dt>Coût des lignes</dt><dd>${money(doc.totals.costTotal)}</dd></div>
+      <div><dt>Marge brute HT</dt><dd>${money(doc.totals.ht - doc.totals.costTotal)}</dd></div></dl></section>` : ''}
+    ${doc.decision ? `<section class="card side-card"><h2>Décision du client</h2><p>${date(doc.decision.date)}</p><p>${esc(doc.decision.reference)}</p></section>` : ''}
+    ${links.length ? `<section class="card side-card"><h2>Documents liés</h2>
+    ${links.map(item => link(item.number || names[item.kind] + ' · brouillon','invoices/' + item.id)).join('')}</section>` : ''}
+    </div></div>`;
+}
+
+const recordMeta = {
+  clients: ['Nouveau client','Coordonnées, historique et facturation par client.','Rechercher un client'],
+  suppliers: ['Nouveau fournisseur','Contacts, références et prix de revient des achats.','Rechercher un nom ou une référence'],
+  catalog: ['Nouveau produit','Coûts de revient, prix et marges par marché.','Rechercher un produit ou une référence'],
+  projects: ['Nouveau projet','Chantiers, commandes et prestations en cours.','Rechercher un projet'],
+  expenses: ['Nouvelle dépense','Achats, fournisseurs et règlements de tes dépenses.','Rechercher une dépense'],
+  tasks: ['Nouvelle intervention','Planning des interventions et des visites.','Rechercher une intervention']
+};
+function recordListing(route) {
+  const [label, subtitle, query] = recordMeta[route];
+  const states = route === 'suppliers' ? countryChoices : route === 'clients'
+    ? [['person','Particulier'],['professional','Professionnel']] :
+      ['projects','tasks'].includes(route) ? Object.entries(statusNames).filter(([id]) =>
+        ['planned','active','finished'].includes(id)) : [];
+  const filterLabel = route === 'suppliers' ? 'Tous les pays et territoires' :
+    route === 'clients' ? 'Tous les types' : 'Tous les statuts';
+  const productFilters = route === 'catalog' ? [
+    select('market',markets,catalogFilter.market,'data-catalog-filter="market" aria-label="Marché"'),
+    select('channel',channels,catalogFilter.channel,'data-catalog-filter="channel" aria-label="Type de client"'),
+    select('category',[...new Set(state.catalog.map(item => item.category).filter(Boolean))].sort().map(value => [value,value]),
+      catalogFilter.category,'data-catalog-filter="category" aria-label="Catégorie"','Toutes les catégories'),
+    select('sort',[['name','Nom'],['margin','Marge nette décroissante'],['rate','Taux de marge décroissant']],
+      catalogFilter.sort,'data-catalog-filter="sort" aria-label="Trier les produits"')
+  ].join('') : '';
+  return heading(paths[route], subtitle, (route === 'suppliers' ?
+    '<a class="btn" href="#suppliers/compare">' + icon('reports',17) + ' Comparer par produit</a>' : '') + newRecord(label,route)) +
+    `<section class="card">${listFilter(query,states,`<label class="inline-check">
+        <input type="checkbox" data-archives ${archives ? 'checked' : ''}> Voir les archives</label>` + productFilters, filterLabel)}
+    <div data-list-content>${recordResults(route)}</div></section>`;
+}
+function recordResults(route) {
+  if (route === 'catalog') return productRows(state,state.catalog.filter(item => item.archived === archives &&
+    (!catalogFilter.category || item.category === catalogFilter.category) &&
+    matched(item.name,item.internalRef,item.sku,item.category,item.barcode,item.customsCode))
+    .sort((a,b) => a.name.localeCompare(b.name,'fr')),catalogFilter);
+  if (route === 'suppliers') {
+    const references = new Map();
+    for (const ref of state.purchaseRefs) {
+      if (!references.has(ref.supplierId)) references.set(ref.supplierId, []);
+      references.get(ref.supplierId).push(ref.reference, ref.name);
+    }
+    return supplierRows(state,state.suppliers.filter(item => item.archived === archives &&
+      (!filter || item.country === filter) && matched(item.name, ...(references.get(item.id) || [])))
+      .sort((a,b) => a.name.localeCompare(b.name, 'fr')));
+  }
+  const records = state[route].filter(item => {
+    const category = route === 'clients' ? item.type === 'person' ? 'person' : 'professional' : item.state;
+    return item.archived === archives && (!filter || category === filter) &&
+      matched(item.name,item.email,item.vendor,item.sku,item.assignee,item.contact,item.tradeName,item.siren,item.siret);
+  });
+  if (route === 'tasks') records.sort((a,b) => (a.date+a.time).localeCompare(b.date+b.time));
+  else if (route === 'expenses') records.sort((a,b) => b.date.localeCompare(a.date));
+  else records.sort((a,b) => a.name.localeCompare(b.name));
+  if (!records.length) return empty('Aucune fiche à afficher', 'Crée une fiche ou ajuste la recherche.');
+  const headers = {
+    clients: ['Client','Type','Coordonnées','Facturé HT'],
+    projects: ['Projet','Client','État','Avancement'],
+    expenses: ['Dépense','Fournisseur','Date / règlement','Montant TTC'],
+    tasks: ['Intervention','Projet','Date / heure','État']
+  }[route];
+  const allSales = route === 'clients' ? issuedSales() : [];
+  return `<div class="table-wrap"><table><thead><tr>${headers.map(label => '<th>' + label + '</th>').join('')}
+    <th><span class="sr-only">Actions</span></th></tr></thead><tbody>
+    ${records.map((item,i) => {
+      const detail = ['clients','projects'].includes(route);
+      const href = '#' + route + '/' + item.id;
+      let columns;
+      let caption;
+      if (route === 'clients') {
+        caption = [item.city || item.contact, item.siret].filter(Boolean).join(' · ');
+        const revenue = total(allSales.filter(doc => doc.clientId === item.id),doc => doc.totals.ht*(doc.kind==='credit'?-1:1));
+        columns = `<td>${clientTypes[item.type]}</td><td>${esc(item.email || '—')}${item.phone ? '<small>' + esc(item.phone) + '</small>' : ''}</td>
+          <td class="strong">${money(revenue)}</td>`;
+      } else if (route === 'projects') {
+        caption = item.start ? date(item.start) + (item.end ? ' au ' + date(item.end) : '') : '';
+        columns = `<td>${esc(exists(state.clients,item.clientId).name || '—')}</td><td>${tagged(item.state)}</td>
+          <td><div class="table-progress"><progress value="${item.progress}" max="100"></progress><span>${item.progress} %</span></div></td>`;
+      } else if (route === 'expenses') {
+        caption = expenseFamilies[item.category];
+        columns = `<td>${esc(item.vendor || '—')}</td><td>${date(item.date)}<small>${item.paid ? 'Payée le ' + date(item.paid) : 'À régler'}</small></td>
+          <td class="strong">${money(item.ht+item.tax)}</td>`;
+      } else {
+        caption = item.assignee;
+        columns = `<td>${esc(exists(state.projects,item.projectId).name || '—')}</td>
+          <td>${date(item.date)}${item.time ? '<small>' + esc(item.time) + '</small>' : ''}</td><td>${tagged(item.state)}</td>`;
+      }
+      const cell = `<span><strong>${esc(item.name)}</strong>${caption ? '<small>' + esc(caption) + '</small>' : ''}</span>`;
+      const attrs = 'data-kind="' + route + '" ' + actionId(item.id);
+      return `<tr><td>${detail ? `<a href="${href}" class="cell-title row-title">${route === 'clients' ? avatar(item.name,i) : ''}${cell}</a>` : cell}</td>
+        ${columns}<td><div class="row-actions">${detail ? `<a class="icon-link" href="${href}" aria-label="Ouvrir ${esc(item.name)}">${icon('right',17)}</a>` :
+          `<button class="icon-btn" type="button" aria-label="Modifier ${esc(item.name)}" data-action="edit-record" ${attrs}>${icon('edit',17)}</button>`}
+        <button class="icon-btn" type="button" aria-label="${item.archived ? 'Réactiver' : 'Archiver'} ${esc(item.name)}" data-action="archive" ${attrs}>${icon('archive',17)}</button></div></td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+
+function recordDetail(route, item) {
+  const client = route === 'clients';
+  const sales = issuedSales().filter(doc => client ? doc.clientId === item.id : doc.projectId === item.id);
+  const related = state.docs.filter(doc => client ? doc.clientId === item.id : doc.projectId === item.id);
+  const revenue = total(sales,doc => doc.totals.ht*(doc.kind==='credit'?-1:1));
+  const open = total(sales,doc => doc.balance);
+  const expenses = state.expenses.filter(expense => expense.projectId === item.id && !expense.archived);
+  const tasks = state.tasks.filter(task => task.projectId === item.id && !task.archived).sort((a,b) => a.date.localeCompare(b.date));
+  const expenseHT = total(expenses,expense => expense.ht);
+  const contacts = client ? [item.tradeName,item.contact,item.street,[item.zip,item.city,item.country].filter(Boolean).join(' '),
+    item.email,item.phone,item.siren && 'SIREN ' + item.siren,item.siret && 'SIRET ' + item.siret,
+    item.ape && 'APE ' + item.ape,item.vatId && 'TVA ' + item.vatId].filter(Boolean) : [];
+  const attributes = 'data-kind="' + route + '" ' + actionId(item.id);
+  return `<a class="text-link back-link" href="#${route}">${icon('back',17)} ${paths[route]}</a>` +
+    heading(item.name, client ? clientTypes[item.type] : 'Suivi du projet', button('Modifier','edit-record','edit','',attributes) +
+      (client ? button(item.archived ? 'Réactiver' : 'Archiver','archive','archive','',attributes) +
+        button('Supprimer','delete-contact','trash','danger',attributes) : '') +
+      (client && !item.archived ? button('Nouveau devis','new-doc','plus','primary','data-kind="quote" data-client="' + item.id + '"') : '')) +
+    `<div class="entity-metrics">
+      ${metric('Facturé HT',revenue,'Avoirs déduits','reports','mint')}
+      ${metric('À encaisser TTC',open,'Solde des factures','time','sand')}
+      ${!client ? metric('Dépenses HT',expenseHT,'Achats et frais affectés','expenses','rose') : ''}
+      ${!client ? metric('Écart facturé / dépenses',revenue-expenseHT,'Hors coûts internes et charges','wallet','mint') : ''}
+    </div><div class="detail-grid"><section class="card recent"><div class="card-head"><div><h2>Documents associés</h2></div></div>
+    ${docsTable(sortedDocs(related),true)}</section><div class="detail-aside"><section class="card side-card"><h2>${client ? 'Coordonnées' : 'Suivi'}</h2>
+      ${client ? contacts.map(part => '<p>' + esc(part) + '</p>').join('') :
+        tagged(item.state) + `<progress value="${item.progress}" max="100"></progress><p>${item.progress} % · Budget HT ${money(item.budget)}</p>
+          <p>${date(item.start)} au ${date(item.end)}</p>`}
+      ${item.notes ? '<p class="note-text">' + esc(item.notes) + '</p>' : ''}
+      ${item.archived ? '<p>Cette fiche est archivée.</p>' : ''}</section>
+      ${tasks.length ? `<section class="card side-card"><h2>Interventions</h2>${tasks.map(task => '<p>' + esc(task.name) + ' · ' + date(task.date) + '</p>').join('')}
+        ${link('Voir le planning','tasks')}</section>` : ''}</div></div>`;
+}
+
+function reportsPage() {
+  const bounds = interval(state.today,reportPeriod);
+  const query = '?' + new URLSearchParams({ from: bounds.from, to: bounds.to }).toString();
+  const formats = [
+    ['sales','Journal des ventes','Factures émises, ventilation des totaux et avoirs déduits.','invoices'],
+    ['receipts','Livre des recettes','Encaissements et remboursements par date de règlement.','cash'],
+    ['expenses','Journal des dépenses','Achats, TVA et dates de règlement.','expenses']
+  ];
+  return heading(paths.reports,'Télécharge tes données et consulte l’historique des opérations.',
+    select('report-period',Object.entries(ranges),reportPeriod,'data-report-period aria-label="Période des exports"')) +
+    `<div class="export-grid">${formats.map(([key,title,description,glyph]) => `<article class="card export-card">
+      <span class="metric-icon mint">${icon(glyph,20)}</span><h2>${title}</h2><p>${description}</p>
+      <a class="btn" href="${base()}exports/${key}${esc(query)}">${icon('download',17)} Télécharger le CSV</a></article>`).join('')}</div>
+    <section class="card recent"><div class="card-head"><div><h2>Journal des opérations</h2><p>500 dernières opérations dans cet espace</p></div></div>
+    ${state.audit.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Action</th><th>Description</th></tr></thead>
+    <tbody>${state.audit.slice(0,500).map(entry => `<tr><td>${esc(new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Guadeloupe'}).format(new Date(entry.at)))}</td>
+      <td class="strong">${esc(entry.action)}</td><td>${esc(entry.description)}</td></tr>`).join('')}</tbody></table></div>` :
+      empty('Aucune opération enregistrée','Les créations et émissions apparaîtront ici.')}</section>`;
+}
+function settingsPage() {
+  return heading('Paramètres','Identité, mentions des documents et sauvegarde des données.') +
+    `<div class="settings-grid"><div>${settingsForm(state)}</div><aside class="card side-card">
+    <h2>Fiscalité des produits</h2>${link('TVA, barèmes et seuil de marge','settings/taxes')}
+    <h2>Sauvegarde locale</h2><p>Télécharge une copie de la base ${mode === 'demo' ? 'de démonstration' : 'de ton entreprise'}.</p>
+    <a class="btn" href="${base()}backup">${icon('download',17)} Sauvegarder la base</a>
+    <h2>Espace de travail</h2><p>${mode === 'demo' ? 'Voici des données fictives. Ton espace réel utilise sa propre base.' :
+      'Tes données réelles sont enregistrées sur cet ordinateur.'}</p>
+    ${button(mode === 'demo' ? 'Passer en mode réel' : 'Ouvrir la démonstration','switch','external')}
+    </aside></div>`;
+}
+
+function render() {
+  if (!state) return;
+  const { route, id, selection } = current();
+  document.title = paths[route] + ' · CapFacture';
+  menu();
+  topbar();
+  let view;
+  let product;
+  if (route === 'dashboard') view = dashboard();
+  else if (route === 'quotes' || route === 'invoices') {
+    const doc = state.docs.find(item => item.id === id && (route === 'quotes') === (item.kind === 'quote'));
+    view = id ? doc ? docDetail(doc) : empty('Document introuvable','Consulte les documents de cet espace.',link('Revenir',route)) : docListing(route);
+  } else if (route === 'reports') view = reportsPage();
+  else if (route === 'settings') view = id === 'taxes' ? fiscalPage(state,heading) : settingsPage();
+  else if (route === 'catalog' && id) {
+    product = byId(state.catalog,id);
+    view = product ? productPage(state,product,heading) : empty('Produit introuvable','Consulte les produits de cet espace.',link('Revenir','catalog'));
+  }
+  else if (route === 'suppliers' && id === 'compare') view = comparisonPage(state,selection,heading);
+  else if (route === 'suppliers' && id) {
+    const supplier = byId(state.suppliers,id);
+    const order = state.purchaseOrders.find(item => item.id === selection && item.supplierId === id);
+    view = supplier ? (order ? purchaseOrderPage(order, heading, base()) : supplierPage(state,supplier,heading)) :
+      empty('Fournisseur introuvable','Consulte les fournisseurs de cet espace.',link('Revenir','suppliers'));
+  }
+  else {
+    const record = byId(state[route],id);
+    view = id && ['clients','projects'].includes(route) ?
+      record ? recordDetail(route,record) : empty('Fiche introuvable','Consulte les fiches de cet espace.',link('Revenir',route)) : recordListing(route);
+  }
+  main.innerHTML = view;
+  if (product) bindProductPage(context(),product,refsFor(state,product));
+  if (route === 'settings' && id === 'taxes') bindFiscalPage(context());
+  if (route === 'settings' && id !== 'taxes') $('#settings-form').addEventListener('submit',async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = $('button[type="submit"]',form);
+    const error = $('[data-error]',form);
+    submit.disabled = true;
+    error.textContent = '';
+    try { await mutate('settings','PUT',await settingsPayload(form,state.settings),'Paramètres enregistrés.'); }
+    catch (issue) { error.textContent = issue.message; }
+    finally { submit.disabled = false; }
+  });
+}
+function refreshResults() {
+  const content = $('[data-list-content]');
+  if (!content) return;
+  const { route } = current();
+  content.innerHTML = ['quotes','invoices'].includes(route) ? docResults(route) : recordResults(route);
+}
+function globalSearch() {
+  const form = formDialog('Rechercher dans CapFacture', `<label class="inline-search global-input">${icon('search',18)}
+    <input autofocus type="search" placeholder="Nom, client ou numéro de document" aria-label="Rechercher dans CapFacture"></label>
+    <div class="global-results"></div>`, '', null);
+  const output = $('.global-results',form);
+  $('input',form).addEventListener('input',event => {
+    const term = event.target.value.trim().toLocaleLowerCase('fr');
+    if (!term) { output.innerHTML = ''; return; }
+    const matches = text => text.toLocaleLowerCase('fr').includes(term);
+    const customers = state.clients.filter(item => matches(item.name + ' ' + item.email)).slice(0,7).map(item =>
+      [item.name, 'Client', 'clients/' + item.id]);
+    const documents = state.docs.filter(item => matches(item.title + ' ' + (item.number || '') + ' ' + item.buyer.name)).slice(0,10)
+      .map(item => [item.title,item.number || names[item.kind],(item.kind === 'quote' ? 'quotes' : 'invoices') + '/' + item.id]);
+    output.innerHTML = [...customers,...documents].map(([label,sub,href]) => `<a class="search-result" href="#${href}">
+      <span><strong>${esc(label)}</strong><small>${esc(sub)}</small></span>${icon('right',17)}</a>`).join('') ||
+      '<p class="muted">Aucun résultat.</p>';
+  });
+}
+function chooseMode() {
+  const next = mode === 'demo' ? 'live' : 'demo';
+  formDialog(next === 'live' ? 'Ouvrir ton espace réel' : 'Ouvrir la démonstration',
+    `<p>${next === 'live' ? 'Ton espace réel utilise une base vide au premier démarrage. Tu peux y configurer ton entreprise.' :
+      'Cet espace contient des clients et documents fictifs pour essayer les fonctions.'}</p>`,
+    'Changer d’espace', async () => {
+      const previous = mode;
+      mode = next;
+      try { await load(); }
+      catch (error) { mode = previous; throw error; }
+      const target = new URL(location.href);
+      target.searchParams.set('mode',mode);
+      target.hash = 'dashboard';
+      history.replaceState(null,'',target);
+      filter = '';
+      search = '';
+      archives = false;
+      catalogFilter.category = '';
+      mobileMenu = false;
+      render();
+    });
+}
+
+const actions = {
+  'close': () => dialog.close(),
+  'menu': () => { mobileMenu = !mobileMenu; menu(); topbar(); },
+  'switch': chooseMode,
+  'global-search': globalSearch,
+  'new-doc': element => documentForm(context(),element.dataset.kind,undefined,undefined,element.dataset.client),
+  'derive': element => documentForm(context(),element.dataset.kind,undefined,element.dataset.source),
+  'edit-doc': element => documentForm(context(),undefined,element.dataset.id),
+  'duplicate': async element => {
+    const doc = byId(state.docs,element.dataset.id);
+    const quote = doc.kind === 'quote';
+    const { vatRegime, quoteDays, paymentDays } = state.settings;
+    const regime = ['reverse','exempt'].includes(doc.regime) ? doc.regime :
+      vatRegime === 'vat' ? 'standard' : 'franchise';
+    const result = await mutate('documents','POST',{
+      kind:doc.kind, title:doc.title, clientId:doc.clientId, projectId:doc.projectId, lines:doc.lines,
+      operation:doc.operation, regime, taxNote:doc.taxNote, delivery:doc.delivery, warranty:doc.warranty,
+      notes:doc.notes, due:shiftDay(state.today,quote ? quoteDays : paymentDays), serviceDate:'',
+      requestId:crypto.randomUUID()
+    },'Brouillon dupliqué. Vérifie sa date et ses taux de TVA.');
+    go((quote ? 'quotes' : 'invoices') + '/' + result.id);
+  },
+  'new-record': element => recordForm(context(),element.dataset.kind),
+  'edit-record': element => recordForm(context(),element.dataset.kind,element.dataset.id),
+  'new-purchase-order': element => purchaseOrderForm(context(), element.dataset.supplier, element.dataset.id),
+  'issue-purchase-order': element => {
+    const order = byId(state.purchaseOrders, element.dataset.id);
+    formDialog('Émettre le bon de commande',
+      '<p>Un numéro de bon de commande sera attribué et le PDF sera conservé.</p>', 'Émettre',
+      () => mutate('purchaseOrders/' + order.id + '/issue', 'POST', undefined, 'Bon de commande émis.'));
+  },
+  'new-purchase': element => referenceForm(context(),element.dataset.supplier),
+  'edit-purchase': element => referenceForm(context(),element.dataset.supplier,element.dataset.id),
+  'view-purchase': element => referenceDetail(context(),element.dataset.id),
+  'tax-rule': element => rateForm(context(),element.dataset.id),
+  'view-calc': async element => historyDetail(context(),await api('calculations/' + element.dataset.id)),
+  'link-product-offer': element => {
+    const suppliers = state.suppliers.filter(item => !item.archived);
+    if (!suppliers.length) {
+      message('Crée d’abord un fournisseur pour lui attribuer une offre.');
+      go('suppliers');
+      return;
+    }
+    const productId = element.dataset.id;
+    const available = state.purchaseRefs.filter(ref => !ref.archived && !ref.productId &&
+      suppliers.some(supplier => supplier.id === ref.supplierId));
+    const content = selectField('Offre existante','offer',available.map(ref => [
+      ref.id,byId(suppliers,ref.supplierId).name + ' · ' + ref.reference
+    ]),'','','Créer une nouvelle offre') +
+      selectField('Fournisseur pour une nouvelle offre','supplier',suppliers.map(item => [item.id,item.name]),suppliers[0].id);
+    formDialog('Lier une offre fournisseur','<div class="form-grid">' + content + '</div>','Continuer',form => {
+      const chosen = byId(available,form.elements.offer.value);
+      return referenceForm(context(),chosen?.supplierId || form.elements.supplier.value,chosen?.id,productId);
+    });
+  },
+  'delete-contact': element => {
+    const { kind,id } = element.dataset;
+    const record = byId(state[kind],id);
+    const used = kind === 'clients' ? state.docs.some(doc => doc.clientId === id) || state.projects.some(project => project.clientId === id) :
+      state.purchaseRefs.some(ref => ref.supplierId === id) || state.purchaseOrders.some(order => order.supplierId === id);
+    const description = used ? 'Cette fiche est utilisée ailleurs dans CapFacture. Elle sera archivée.' :
+      'Cette fiche sera supprimée définitivement.';
+    formDialog(used ? 'Archiver cette fiche ?' : 'Supprimer cette fiche ?',
+      '<p><strong>' + esc(record.name) + '</strong> · ' + description + '</p>', used ? 'Archiver' : 'Supprimer', async () => {
+        const result = await mutate(kind + '/' + id, 'DELETE');
+        message(result.archived ? 'Fiche liée archivée.' : 'Fiche supprimée.');
+        go(kind);
+      });
+  },
+  'archive': async element => {
+    const { kind,id } = element.dataset;
+    const item = byId(state[kind],id);
+    await mutate(kind + '/' + id + '/archive','PUT',{archived:!item.archived},item.archived ? 'Fiche réactivée.' : 'Fiche archivée.');
+  },
+  'issue': element => {
+    const doc = byId(state.docs,element.dataset.id);
+    formDialog('Émettre ' + (doc.kind === 'quote' ? 'le devis' : doc.kind === 'credit' ? 'l’avoir' : 'la facture'),
+      `<p>Un numéro définitif sera attribué le ${date(state.today)} et les données du document seront verrouillées.</p>
+      <div class="info-box">${esc(doc.title)} <strong>${money(doc.totals.gross)}</strong></div>`,'Émettre',
+      () => mutate('documents/' + doc.id + '/issue','POST',undefined,'Document émis.'));
+  },
+  'discard': element => formDialog('Supprimer ce brouillon ?', '<p>Le brouillon et ses lignes seront supprimés définitivement.</p>',
+    'Supprimer',async () => {
+      const doc = byId(state.docs,element.dataset.id);
+      await mutate('documents/' + doc.id,'DELETE',undefined,'Brouillon supprimé.');
+      go(doc.kind === 'quote' ? 'quotes' : 'invoices');
+    }),
+  'accept': element => decisionForm(context(),byId(state.docs,element.dataset.id),'accepted'),
+  'refuse': element => decisionForm(context(),byId(state.docs,element.dataset.id),'refused'),
+  'receipt': element => movementForm(context(),byId(state.docs,element.dataset.id),'receipt'),
+  'refund': element => movementForm(context(),byId(state.docs,element.dataset.id),'refund')
+};
+document.addEventListener('click',async event => {
+  const element = event.target.closest('[data-action]');
+  if (!element) {
+    if (event.target.closest('.search-result')) dialog.close();
+    if (event.target.closest('#sidebar a') && mobileMenu) { mobileMenu = false; menu(); topbar(); }
+    return;
+  }
+  const action = actions[element.dataset.action];
+  if (!action || element.disabled || !state) return;
+  element.disabled = true;
+  try { await action(element); }
+  catch (error) { message(error.message,true); }
+  finally { element.disabled = false; }
+});
+document.addEventListener('input',event => {
+  if (!event.target.matches('[data-list-search]')) return;
+  search = event.target.value;
+  refreshResults();
+});
+document.addEventListener('change',event => {
+  const target = event.target;
+  if (target.matches('[data-period]')) { period = target.value; render(); }
+  if (target.matches('[data-report-period]')) { reportPeriod = target.value; render(); }
+  if (target.matches('[data-filter]')) { filter = target.value; refreshResults(); }
+  if (target.matches('[data-archives]')) { archives = target.checked; refreshResults(); }
+  if (target.matches('[data-catalog-filter]')) { catalogFilter[target.dataset.catalogFilter] = target.value; refreshResults(); }
+  if (target.matches('[data-compare-product]')) go('suppliers/compare' + (target.value ? '/' + target.value : ''));
+});
+document.addEventListener('keydown',event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && state) {
+    event.preventDefault();
+    globalSearch();
+  }
+});
+window.addEventListener('hashchange',() => {
+  search = '';
+  filter = '';
+  archives = false;
+  mobileMenu = false;
+  render();
+  main.focus({preventScroll:true});
+  window.scrollTo({top:0});
+});
+try { await load(); render(); }
+catch (error) { main.innerHTML = empty('CapFacture est indisponible',error.message); }

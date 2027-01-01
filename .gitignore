@@ -1,0 +1,18 @@
+# Données de l'application : clients, factures, sauvegardes. Ne jamais publier.
+donnees/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+
+# Secrets et réglages locaux
+.env
+.env.*
+!.env.example
+
+# Fichiers générés
+node_modules/
+*.zip
+*.log
+.DS_Store
+Thumbs.db

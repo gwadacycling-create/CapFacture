@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11483b">
+  <title>CapFacture</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div id="shell" class="shell">
+    <aside id="sidebar" class="sidebar" aria-label="Navigation principale"></aside>
+    <div class="workspace">
+      <header id="top" class="topbar"></header>
+      <main id="main" class="main" tabindex="-1">
+        <p class="initial-loading">Chargement de CapFacture…</p>
+      </main>
+    </div>
+  </div>
+  <dialog id="dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <noscript>Active JavaScript dans ton navigateur pour utiliser CapFacture.</noscript>
+</body>
+</html>

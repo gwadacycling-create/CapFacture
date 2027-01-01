@@ -1,0 +1,111 @@
+# CapFacture 1.3
+
+Logiciel de gestion commerciale en français. Il fonctionne sur un PC Windows dans Chrome, Edge ou un navigateur récent. Il peut aussi démarrer sur Mac ou Linux avec Node.js. Le serveur écoute uniquement sur l’adresse locale du poste. Les données sont enregistrées dans SQLite.
+
+## Première ouverture
+
+1. Extrais toute l’archive dans un dossier de ton choix.
+2. Ouvre **DEMARRER-CapFacture.cmd**. Le logiciel nécessite Node.js 22.13 ou une version LTS plus récente. Chrome ou Edge doit être installé pour émettre les PDF Cartes. [Télécharger Node.js](https://nodejs.org/)
+3. Garde la fenêtre de démarrage ouverte. Si ton navigateur ne s’ouvre pas automatiquement, saisis **http://127.0.0.1:4786/**.
+4. Essaie les fonctionnalités dans l’espace de démonstration. Les PDF créés dans cet espace portent la mention « Démonstration ».
+5. Pour démarrer ton activité, clique sur **Passer en mode réel** et complète **Paramètres**. Les deux espaces disposent de bases différentes et d’une numérotation propre.
+
+### Mettre à jour depuis CapFacture 1.0, 1.1 ou 1.2
+
+1. Sauvegarde la base depuis les paramètres de l’ancienne version, dans chaque espace où tu as saisi des données.
+2. Ferme l’ancienne fenêtre de démarrage. Extrais la nouvelle archive dans un autre dossier.
+3. Si tu utilises l’emplacement par défaut, copie le dossier `donnees` de l’ancienne version à côté du nouveau fichier `server.js`. Si tu utilises déjà `CAPFACTURE_DATA`, continue à indiquer le même dossier.
+   Si tu avais utilisé l’installateur 1.2, le dossier de données est `%LOCALAPPDATA%\CapFacture\Donnees`. Ferme CapFacture et le processus de lancement avant de copier la base, ou utilise la sauvegarde SQLite de l’étape 1.
+4. Lance le nouveau fichier **DEMARRER-CapFacture.cmd**. Les migrations SQLite s’appliquent à la première ouverture de chaque espace. La migration 2 ajoute les champs produit et l’historique des calculs. Depuis la 1.0, la migration 1 ajoute aussi les champs Clients.
+
+Les produits gardent leurs identifiants, leurs anciens prix et leurs liens. Une fiche qui partageait déjà une référence, ou qui en était dépourvue, reçoit une référence interne générée. Les offres historiques conservent leur ancienne base de TVA. Pour les anciens particuliers, le nom d’affichage complet est repris dans « Nom ».
+
+Démarrage en ligne de commande depuis le dossier du projet
+
+```sh
+node server.js
+```
+
+Paramètres d’exécution facultatifs
+
+| Variable | Rôle |
+|---|---|
+| `CAPFACTURE_PORT` | Port local. Le port par défaut est 4786. |
+| `CAPFACTURE_DATA` | Dossier des bases. Par défaut, il s’agit du dossier `donnees` à côté du serveur. |
+| `CAPFACTURE_BROWSER` | Chemin de Chrome, Edge ou Chromium si le navigateur n’est pas à son emplacement habituel. |
+
+## Utilisation
+
+- **Tableau de bord.** Le classement trie les clients par montant HT facturé sur la période, avec les avoirs en déduction. Les indicateurs facturés incluent les factures d’acompte et de situation pour les montants déjà émis. Les soldes et retards couvrent toutes les dates. Les encaissements sont présentés séparément. Ces indicateurs servent au pilotage commercial.
+- **Devis.** Choisis un client, saisis des lignes ou reprends ton catalogue, puis enregistre le brouillon. Une fois émis, télécharge le PDF. Après accord, enregistre sa date et la référence du devis signé ou du courriel reçu. Conserve la pièce justificative.
+- **Factures.** Crée une facture directe ou facture un devis accepté. Un acompte applique un pourcentage aux lignes. Une situation facture l’avancement cumulé, global ou par ligne, après déduction des montants déjà émis. Le solde reprend ce qui reste par ligne et par taux. Un changement de régime fiscal depuis le devis demande une vérification avant d’émettre les factures dérivées.
+- **Règlements et avoirs.** Enregistre plusieurs encaissements pour une même facture. Pour corriger une facture émise, crée un avoir partiel ou total. Si le client a déjà trop payé, enregistre le remboursement lorsqu’il est réalisé. Les factures échues avec solde apparaissent en retard. Le bouton de relance ouvre un message prérempli dans ton logiciel de messagerie. Télécharge et joins le PDF si nécessaire.
+- **Catalogue.** Enregistre tes articles, prestations ou ouvrages avec leur prix HT, leur coût de revient et leur taux de TVA. L’estimation de marge des documents reste dans l’interface et le PDF client affiche uniquement tes prix de vente.
+- **Clients.** Choisis Particulier ou Professionnel à la création. Pour un professionnel, recherche le nom, le SIREN ou le SIRET et choisis l’établissement proposé. Le filtre Guadeloupe se règle dans le formulaire. La recherche dépend d’Internet et des données publiées par l’administration. Saisis le téléphone et l’e-mail à la main. Un doublon de SIRET ou d’e-mail demande une confirmation. Les fiches historiques de type Organisme public restent disponibles.
+- **Fournisseurs.** Choisis le pays ou territoire, puis renseigne le contact et la devise habituelle. Le préremplissage par SIRET est disponible pour la France hexagonale et la Guadeloupe. Ajoute une référence d’achat depuis la fiche, et associe-la au produit du catalogue pour la comparer aux autres fournisseurs.
+- **Offres fournisseurs.** Le taux de change indique combien d’euros vaut une unité de la devise. Le formulaire de l’offre permet une estimation manuelle des frais et l’ajustement des bases. Dans cette estimation manuelle, les taxes laissées vides sont signalées et omises. Pour un calcul par trajet avec contrôle des taux manquants, ouvre la fiche du produit lié.
+- **Projets, dépenses et planning.** Rattache tes documents, dépenses et interventions à un projet. Le suivi affiche l’écart entre le montant facturé et les dépenses saisies. Suis les interventions par date, personne assignée et statut.
+- **Exports.** Le journal des ventes, le livre des recettes et le journal des dépenses se téléchargent au format CSV avec filtre de dates. Les fichiers s’ouvrent dans un tableur. Ils servent au transfert des données vers ton cabinet ou ton outil comptable.
+- **Paramètres.** Renseigne ton identité, ton régime fiscal, tes informations de paiement, tes mentions et ton logo. La date d’émission est calculée selon l’heure de Guadeloupe. Les devis et factures ont chacun leur série. Les acomptes, situations, soldes et avoirs partagent la série des factures. Le compteur continue d’une année à l’autre.
+
+## Documents Cartes
+
+- Dans **Paramètres → Apparence des documents · Cartes**, règle les deux couleurs et importe, remplace ou masque le logo. La mise en page conserve le contraste des textes sur les aplats. Une émission fige la présentation dans son PDF original.
+- Active la signature ou le paiement dans ces paramètres, puis saisis le **lien HTTPS individuel** fourni par ton prestataire dans le brouillon. Le QR code et le lien sont facultatifs. CapFacture enregistre les paiements et les décisions selon le flux habituel.
+- **Vue destinataire** ouvre le document seul. Le bouton **Télécharger la vue HTML** fournit le même document sous forme de fichier à transmettre. Les polices sont intégrées et la page s’ouvre localement.
+- Après règlement, **Copie PDF avec règlement** affiche « Payée » et sa date. Le PDF original reste téléchargeable à l’identique.
+- Dans **Fournisseurs → fiche fournisseur → Nouveau bon de commande**, ajoute des lignes manuelles ou reprends les références d’achat de la même devise. Les bons émis ont une série BC dédiée.
+
+## Fiche produit et prix de revient
+
+1. Ouvre **Catalogue → Nouveau produit** ou sélectionne un article existant. Ajoute l’origine, le pays d’expédition, le code douanier et, si nécessaire, la photo. Lie tes offres fournisseurs, puis choisis celle à reprendre par défaut. La première offre liée devient proposée par défaut.
+2. Ouvre **Paramètres → Fiscalité des produits**. Choisis ton régime et le seuil du taux de marge. Ajoute les barèmes que tu as vérifiés, avec territoire, date et source. L’origine est facultative dans un barème applicable à toutes les origines. Le moteur privilégie les codes plus précis et les taux spécifiques à l’origine, puis la date d’effet la plus récente pour chaque taxe.
+3. Dans **Achat et transport**, active les marchés à simuler. Renseigne la quantité, les frais et le change. L’offre sélectionnée peut préremplir les champs. Pour une expédition de l’Union européenne vers la Guadeloupe, coche « Marchandise déjà dédouanée » uniquement si ce statut s’applique. Saisis les frais locaux HT en récupération de TVA et TTC en franchise.
+4. Dans **Taxes**, vérifie les bases et les montants. Tu peux désactiver une taxe, indiquer un taux manuel ou reprendre le montant réel du transitaire. Un taux automatique manquant rend le coût incomplet. Les octrois sont intégrés au coût et exclus de la base de TVA du modèle. La TVA reste affichée même lorsqu’elle est récupérable.
+5. Dans **Vente et marge**, indique le prix TTC pour les particuliers et le prix HT pour les professionnels. Saisis tes frais unitaires. Si tu choisis un objectif, la proposition à ,90 ou ,99 est arrondie vers le haut et sa marge réelle est recalculée. La vente en France depuis le stock de Guadeloupe reprend le coût du scénario Guadeloupe, avec TVA de départ à 0 et saisie facultative des taxes d’arrivée payées.
+6. **Enregistrer le calcul** fige les entrées, la date, le change, les taux et les résultats. Tu retrouves le dernier calcul dans le catalogue et les précédents dans l’historique de la fiche. Les prix de simulation sont propres aux marchés. Les valeurs proposées dans les devis et factures se règlent dans « Modifier la fiche ».
+
+**Estimation, à confirmer avec le transitaire ou le comptable.** Les taux de douane et d’octroi de mer sont à renseigner selon le classement et la provenance. Les montants réels sont utilisables pour ajuster les assiettes de l’estimation à ton dossier.
+
+## Sauvegarde et restauration
+
+Dans **Paramètres**, clique sur **Sauvegarder la base**. Garde la copie téléchargée en dehors du dossier de l’application et protège-la comme tes fichiers clients.
+
+Pour restaurer une sauvegarde, ferme CapFacture et crée un nouveau dossier de données vide. Place la sauvegarde dans ce dossier sous le nom `live.sqlite` pour l’espace réel ou `demo.sqlite` pour la démonstration. Démarre CapFacture avec `CAPFACTURE_DATA` pointant vers ce dossier. Contrôle les derniers documents et les règlements. Pour choisir de nouveau l’ancienne base, relance l’application avec son dossier de données initial.
+
+Exemple dans PowerShell depuis le dossier de CapFacture
+
+```powershell
+$env:CAPFACTURE_DATA = "D:\CapFacture-restauration"
+node server.js --open
+```
+
+## Périmètre de la version
+
+CapFacture fonctionne avec un profil entreprise, sur un poste. La facturation est en euros. Les bons de commande peuvent utiliser la devise du fournisseur. Il inclut des contrôles de saisie, le verrouillage des pièces émises et un historique local. Pour un usage réel, vérifie les mentions de ton activité, les dates de l’opération et les taux applicables avec ton cabinet. Cette version est livrée sans certification fiscale ni connexion à une plateforme agréée. Les PDF sont des documents de facturation classiques. Les échanges réglementaires Factur-X, Chorus Pro et e-reporting passent par ta solution habilitée.
+
+Les transactions de signature et de paiement se font chez le prestataire indiqué par le lien. L’accord et le règlement reçus se saisissent dans CapFacture. Les relances automatiques, le rapprochement bancaire, l’OCR, l’IA, le catalogue Batiprix, la gestion d’équipe et le portail client public demandent des intégrations.
+
+Fonctions de référence étudiées dans la documentation publique de Costructor
+
+- [Présentation et fonctions](https://costructor.co/)
+- [Comparatif des offres](https://costructor.co/tarifs/)
+- [Acomptes](https://support.costructor.co/fr/article/comment-creer-une-facture-dacompte-fllvsr/)
+- [Situations](https://support.costructor.co/fr/article/comment-creer-une-facture-de-situation-1ptizga/)
+- [Mentions de facturation, ministère de l’Économie](https://www.economie.gouv.fr/entreprises/factures-mentions-obligatoires)
+- [Facturation électronique des micro-entreprises, DGFiP](https://www.impots.gouv.fr/sites/default/files/media/1_metier/2_professionnel/EV/2_gestion/290_facturation_electronique/facturation-electronique---depliant-microentreprises.pdf)
+- [Documentation de l’API publique Recherche d’entreprises](https://recherche-entreprises.api.gouv.fr/docs/)
+- [Douane, importer un bien dans un DROM](https://www.douane.gouv.fr/demarche/importer-un-bien-dans-un-drom)
+- [Légifrance, octroi de mer et base de TVA](https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000253374)
+- [DGFiP, TVA et livraisons de biens d’un DOM vers la métropole](https://www.impots.gouv.fr/professionnel/questions/je-fais-une-livraison-de-marchandises-en-metropole-depuis-un-dom-dois-je)
+
+## Code source et tests
+
+Le serveur, les calculs, le stockage, le PDF et l’interface sont inclus. Aucune installation de paquet npm n’est nécessaire.
+
+```sh
+npm run build
+npm test
+```
+
+Le build vérifie les scripts du serveur et de l’interface statique. Les tests utilisent des bases temporaires. Ils couvrent la facturation existante, la migration SQLite, les calculs des frais d’achat, les écrans et le préremplissage des entreprises par des réponses d’API simulées.
