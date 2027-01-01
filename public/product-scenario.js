@@ -2,6 +2,7 @@ import { $, $$, esc, field, selectField, link, icon, tagged, date } from './ui.j
 import { countryChoices, countryName } from './country.mjs';
 import { currencies, taxFields, feeFields, markets, channels, regimes, estimationNotice,
   simulateProduct, readCalculation, routeTaxes, fromUnion } from './purchase-cost.mjs';
+import { orderFields, refreshOrder, orderInputs, orderEstimate, offerText } from './supplier-ui.js';
 
 const labels = Object.fromEntries(markets);
 const channelNames = Object.fromEntries(channels);
@@ -13,7 +14,8 @@ const numeric = 'inputmode="decimal" autocomplete="off"';
 const importTaxes = taxFields.filter(([key]) => key !== 'vat');
 const missingNames = { customs:'le taux des droits de douane', octroi:'le taux d’octroi de mer',
   regional:'le taux d’octroi de mer régional', vat:'la TVA à l’import' };
-const purchaseKeys = ['departure','currency','quantity','unitPrice','exchangeRate','transport','insurance','local','extraTax'];
+const orderKeys = ['currency','quantity','unitPrice','exchangeRate','orderShipping','orderFee','orderFeeMode'];
+const purchaseKeys = ['departure',...orderKeys,'transport','insurance','local','extraTax'];
 const saleKeys = ['price','commission','packing','offeredShipping','fixed','arrivalFees','targetType','target','ending'];
 const inputName = (market, key) => market + '-' + key;
 const marketInput = (market,key,label,val,attrs = numeric) => field(label,inputName(market,key),raw(val),'text',attrs);
@@ -26,6 +28,7 @@ function purchasePrefill(ref,product,market) {
   const data = { departure:product.dispatch || ref?.supplier.country || '', unionCleared:false, currency:'EUR' };
   if (!ref) return data;
   return { ...data, quantity:ref.quantity, unitPrice:ref.unitPrice, currency:ref.currency, exchangeRate:ref.exchangeRate,
+    orderShipping:ref.orderShipping, ...(ref.orderFee ? { orderFee:ref.orderFee, orderFeeMode:ref.orderFeeMode } : {}),
     [ref.transport === 'local' || data.departure === market ? 'local' : 'transport']:ref.shipping,
     fees:ref.fees };
 }
@@ -51,7 +54,7 @@ function buyStep(market,model,product,refs,offer,chosen) {
   const source = options.length ? marketSelect(market,'offer','Offre du fournisseur',options,offer?.id,'data-offer="' + market + '"','Choisir, ou remplir à la main') :
     `<p class="muted form-note">Aucun fournisseur choisi. Tu peux remplir ces cases à la main ou en choisir un plus haut.</p>`;
   const notice = chosen && offer !== chosen ? `<p class="result-warning sheet-price">Ce calcul n’utilise pas le prix de ta fiche :
-      ${esc(raw(chosen.unitPrice))} ${esc(chosen.currency)} la pièce, par ${esc(chosen.quantity)}.
+      ${esc(offerText(chosen))}.
       <button class="btn" type="button" data-take-offer="${market}" value="${esc(chosen.id)}">Reprendre ce prix</button></p>` : '';
   const stock = market === 'FR' ? `<div class="chips">
       ${chip('radio','FR-stock','Acheté pour la France',model.stock !== 'gp','local')}
@@ -61,19 +64,21 @@ function buyStep(market,model,product,refs,offer,chosen) {
     ${marketInput(market,'unitPrice','Prix d’achat d’une pièce',model.unitPrice)}
     ${marketSelect(market,'currency','Devise',currencies,model.currency || 'EUR')}
     ${marketInput(market,'quantity','Quantité achetée',model.quantity,'inputmode="numeric" autocomplete="off"')}
-    ${marketInput(market,'exchangeRate','Taux de change',model.exchangeRate)}</div></div>`);
+    ${marketInput(market,'exchangeRate','Taux de change',model.exchangeRate)}
+    ${orderFields(market + '-',model)}</div><p class="muted form-note" data-order-total></p></div>`);
 }
 
 function deliveryStep(market,model,product) {
   const place = market === 'GP' ? 'jusqu’en Guadeloupe' : 'jusqu’en France';
   const total = model.taxMode === 'total';
-  return step('Combien coûte la livraison ' + place + ' ?',`<div class="form-grid">
+  return step('Que paies-tu en plus ' + place + ' ?',`<div class="form-grid">
       ${marketSelect(market,'departure','Départ de la marchandise',countryChoices,model.departure || product.dispatch,'','Choisir le pays')}
-      ${marketInput(market,'transport','Transport (€, pour toute la commande)',model.transport)}
+      ${marketInput(market,'transport','Transport payé à part (€)',model.transport)}
       ${marketInput(market,'local','Livraison locale (€)',model.local)}
       ${marketInput(market,'fee-forwarder','Frais du transitaire (€)',model.fees?.forwarder)}
       ${market === 'GP' ? `<label class="inline-check wide" data-union><input type="checkbox" name="GP-unionCleared"
         ${model.unionCleared ? 'checked' : ''}> Marchandise déjà dédouanée dans l’UE</label>` : ''}</div>
+    <p class="muted form-note" data-shipping-note hidden>La livraison de la commande est déjà comptée à la question 1. Ne la remets pas ici.</p>
     <div class="import-taxes" data-import-taxes><h3>${market === 'GP' ? 'Douane et octroi de mer' : 'Douane'}</h3>
       <div class="chips">${chip('radio',market + '-taxMode','Je connais les taux',!total,'rates')}
         ${chip('radio',market + '-taxMode','J’ai le total payé',total,'total')}</div>
@@ -104,10 +109,12 @@ function saleStep(market,model) {
   }).join(''));
 }
 
-function detailsStep(market,model,fiscal) {
+function detailsStep(market,model,fiscal,refs) {
+  // L'ancienne commission en euros reste modifiable là où elle a déjà servi.
+  const legacyFee = model.fees?.paymentFee || refs.some(ref => ref.fees?.paymentFee);
   return more(market,'details','Plus de détails, pour ton comptable ou ton transitaire',`<div class="form-grid">
       ${marketInput(market,'insurance','Assurance (€)',model.insurance)}
-      ${feeFields.filter(([key]) => key !== 'forwarder').map(([key,label]) => marketInput(market,'fee-' + key,label + ' (€)',model.fees?.[key])).join('')}
+      ${feeFields.filter(([key]) => key !== 'forwarder' && (key !== 'paymentFee' || legacyFee)).map(([key,label]) => marketInput(market,'fee-' + key,label + ' (€)',model.fees?.[key])).join('')}
       ${marketInput(market,'extraTax','Autres taxes (€)',model.extraTax)}
       ${marketInput(market,'actualCustomsValue','Valeur en douane réelle (€)',model.actualCustomsValue)}
       ${marketInput(market,'actualVatBase','Base de TVA réelle (€)',model.actualVatBase)}
@@ -135,7 +142,8 @@ function costDetail(costs,recover) {
   return dl([['Achat converti',euros(costs.purchase)],['Transport et assurance',euros(costs.shipping)],
       ['Valeur en douane' + (costs.realCustomsValue ? ' · Montant réel' : ''),euros(costs.defaultBase)],
       ['Livraison locale',euros(costs.local)],['Base de TVA' + (costs.realVatBase ? ' · Montant réel' : ''),euros(costs.vatBase)],
-      ['Autres frais',euros(costs.fees)],['Autres taxes',euros(costs.extra)],
+      ...(costs.orderFee?.compare(nothing) > 0 ? [['Frais de paiement',euros(costs.orderFee)]] : []),
+      ['Autres frais',euros(costs.orderFee ? costs.fees.minus(costs.orderFee) : costs.fees)],['Autres taxes',euros(costs.extra)],
       ...(costs.importTotal?.compare(nothing) > 0 ? [['Total des taxes payé au transitaire',euros(costs.importTotal)]] : [])]) +
     `<div class="table-wrap product-tax-table"><table><thead><tr><th>Taxe</th><th class="amount">Base</th>
       <th class="amount">Taux</th><th class="amount">Montant</th></tr></thead><tbody>${taxRows}</tbody></table></div>` +
@@ -192,7 +200,9 @@ export function scenarioForm(state,product,refs,saved) {
   const regime = state.fiscal.regime || saved?.inputs.regime || (profile === 'vat' ? 'recover' : profile === 'franchise' ? 'franchise' : '');
   // Le calcul enregistré peut dater d'avant un changement d'offre. Il est alors signalé comme saisi à la main.
   const offerFor = key => !models[key] ? chosen : [chosen,...refs].find(ref =>
-    ref && ['quantity','unitPrice','currency'].every(name => ref[name] === models[key][name]));
+    ref && ['quantity','unitPrice','currency'].every(name => ref[name] === models[key][name]) &&
+    ['orderShipping','orderFee'].every(name => !ref[name] || ref[name] === models[key][name]) &&
+    (!ref.orderFee || ref.orderFeeMode === models[key].orderFeeMode));
   const settings = `<div class="form-grid">${selectField('TVA sur tes achats','regime',regimes,regime,'','Choisir')}
     ${field('Date des taux utilisés','day',state.today,'date','required')}
     <p class="muted form-note wide">${link('Taux de TVA, barèmes et seuil de marge','settings/taxes')}</p></div>`;
@@ -208,7 +218,7 @@ export function scenarioForm(state,product,refs,saved) {
         `<button type="button" class="market-tab" data-show-market="${key}">${label}</button>`).join('')}</div>
       ${markets.map(([key]) => `<fieldset class="market-steps" data-market-block="${key}" aria-label="${labels[key]}">
         ${buyStep(key,model[key],product,refs,offerFor(key),chosen)}${deliveryStep(key,model[key],product)}${saleStep(key,model[key])}
-        <section class="card price-step price-details">${detailsStep(key,model[key],state.fiscal)}</section></fieldset>`).join('')}
+        <section class="card price-step price-details">${detailsStep(key,model[key],state.fiscal,refs)}</section></fieldset>`).join('')}
       ${regime ? `<section class="card price-step price-details">${more('all','tax','TVA et date des taux',settings)}</section>` : ''}
     </div>
     <aside class="card price-result"><div data-price-result aria-live="polite"></div>
@@ -227,7 +237,7 @@ function readScenario(form) {
     const fromStock = market === 'FR' && get('stock') === 'gp';
     const source = fromStock ? key => key === 'departure' ? 'FR' : fields['GP-' + key] : get;
     inputs.markets[market] = {
-      ...Object.fromEntries((fromStock ? ['departure','currency','quantity','unitPrice','exchangeRate'] : purchaseKeys).map(key => [key,source(key)])),
+      ...Object.fromEntries((fromStock ? ['departure',...orderKeys] : purchaseKeys).map(key => [key,source(key)])),
       fees:fromStock ? {} : Object.fromEntries(feeFields.map(([key]) => [key,get('fee-' + key)])),
       unionCleared:get('unionCleared') === 'on', stock:get('stock'), saleVat:get('saleVat'),
       actualCustomsValue:get('actualCustomsValue'), actualVatBase:get('actualVatBase'),
@@ -256,7 +266,7 @@ function costSummary(costs,warnings) {
   const rows = [
     ...(costs.realCustomsValue ? [['Achat et transport, valeur réelle',costs.defaultBase.plus(costs.local)]] :
       [['Achat',costs.purchase],['Livraison',costs.shipping.plus(costs.local)]]),
-    ['Douane et taxes',taxes],['Transitaire et autres frais',costs.fees]
+    ['Frais de paiement',costs.orderFee],['Douane et taxes',taxes],['Transitaire et autres frais',costs.fees.minus(costs.orderFee)]
   ].filter(([,amount],index) => !index || amount.compare(nothing) > 0);
   return `<div class="result-cost"><span>${costs.complete ? 'Une pièce te coûte' : 'Coût provisoire d’une pièce'}</span>
     <strong>${euros(costs.complete ? costs.unit : costs.knownUnit)}</strong></div>
@@ -317,6 +327,13 @@ export function bindProductPage(ctx,product,refs) {
       label(exchange).hidden = currency === 'EUR';
       $('span',label(exchange)).textContent = '1 ' + currency + ' = combien d’euros ?';
       if (currency === 'EUR') exchange.value = '1';
+      refreshOrder(form,market + '-');
+      const totalLine = $('[data-order-total]',block);
+      let order = null;
+      try { order = orderEstimate(orderInputs(form,market + '-')); } catch { /* Le résultat explique déjà la saisie à corriger. */ }
+      totalLine.hidden = !order;
+      if (order) totalLine.textContent = 'Total de la commande : ' + order.total + '.';
+      $('[data-shipping-note]',block).hidden = !fieldFor(market,'orderShipping').value;
       const fromStock = market === 'FR' && fieldFor('FR','stock').value === 'gp';
       if (market === 'FR') {
         $('[data-export-note]',block).hidden = !fromStock;
@@ -378,7 +395,7 @@ export function bindProductPage(ctx,product,refs) {
     const place = result.exportFromGP ? 'GP' : market;
     const warnings = [];
     if (fieldFor(place,'departure').value !== place && costs.shipping.compare(nothing) === 0)
-      warnings.push('Le transport n’est pas rempli. Il est compté à 0 €.');
+      warnings.push('La livraison n’est pas remplie. Elle est comptée à 0 €.');
     if (costs.regionalWarning) warnings.push('Octroi de mer régional au-dessus de 2,5 %. Vérifie le supplément applicable.');
     const shown = channels.filter(([channel]) => isOn('channel-' + channel));
     output.innerHTML = title + costSummary(costs,warnings) + (costs.complete ?
@@ -405,8 +422,11 @@ export function bindProductPage(ctx,product,refs) {
       if (!markets.some(([key]) => isOn(key + '-enabled'))) event.target.checked = true;
       else if (event.target.checked) view.market = name.slice(0,2);
       const other = name === 'FR-enabled' ? 'GP' : 'FR';
-      if (event.target.checked && !fieldFor(name.slice(0,2),'unitPrice').value)
-        for (const key of ['currency','quantity','unitPrice','exchangeRate','departure']) set(name.slice(0,2),key,fieldFor(other,key).value);
+      if (event.target.checked && !fieldFor(name.slice(0,2),'unitPrice').value) {
+        // La livraison change selon la destination. Seuls les frais en pourcentage restent valables.
+        const percent = fieldFor(other,'orderFeeMode').value === 'percent' ? ['orderFee','orderFeeMode'] : [];
+        for (const key of ['currency','quantity','unitPrice','exchangeRate','departure',...percent]) set(name.slice(0,2),key,fieldFor(other,key).value);
+      }
     }
     if (/^channel-/.test(name) && !channels.some(([key]) => isOn('channel-' + key))) event.target.checked = true;
     if (name === 'FR-stock' && value === 'gp') form.elements['GP-enabled'].checked = true;

@@ -3,6 +3,7 @@ import { countryChoices, countryName } from './country.mjs';
 import { jpegImage } from './images.js';
 import { currencies, readCalculation } from './purchase-cost.mjs';
 import { scenarioForm, comparison, euros, pct } from './product-scenario.js';
+import { orderFields, refreshOrder, orderInputs, orderEstimate, offerText } from './supplier-ui.js';
 
 const section = (title,controls,attrs = '') => `<section class="form-section" ${attrs}><h3>${title}</h3><div class="form-grid">${controls}</div></section>`;
 const jpegUrl = (state,id) => '/api/' + state.mode + '/catalog/' + encodeURIComponent(id) + '/photo';
@@ -37,7 +38,8 @@ function purchaseFrom(form,product) {
   return {
     ...(kind === 'ref' ? { id:key } : kind === 'sup' ? { supplierId:key } : { supplier:{ name:get('name'),country:get('country') } }),
     reference:get('reference'), listing:get('listing'), unitPrice:get('unitPrice'), currency:get('currency'),
-    exchangeRate:get('exchangeRate'), quantity:get('quantity')
+    exchangeRate:get('exchangeRate'), quantity:get('quantity'),
+    orderShipping:get('orderShipping'), orderFee:get('orderFee'), orderFeeMode:get('orderFeeMode')
   };
 }
 
@@ -67,7 +69,10 @@ export function productForm(ctx,id) {
       ${selectField('Devise','buy-currency',currencies,'EUR')}
       ${field('Quantité achetée','buy-quantity','','text','inputmode="numeric" autocomplete="off" required')}
       ${field('Taux de change','buy-exchangeRate','1','text',decimals + ' required')}
-    </fieldset>`,'data-supplier-section');
+      ${orderFields('buy-')}
+      <div class="order-summary wide" data-order-summary aria-live="polite"></div>
+    </fieldset>
+    <p class="muted form-note wide" data-purchase-hint>Choisis un fournisseur pour remplir le prix d’achat, la livraison et les frais de paiement.</p>`,'data-supplier-section');
   const billing = section('<span data-price-title>3. Le prix de vente</span>',
     field('Prix de vente HT (€)','price',centsText(data.price),'text',decimals) +
     field('TVA (%)','rate',comma((data.rate ?? state.settings.rate) / 100),'text',decimals + ' required') +
@@ -105,6 +110,17 @@ export function productForm(ctx,id) {
     label.hidden = currency === 'EUR';
     $('span',label).textContent = '1 ' + currency + ' = combien d’euros ?';
     if (currency === 'EUR') rate.value = '1';
+    refreshSummary();
+  }
+  function refreshSummary() {
+    refreshOrder(form,'buy-');
+    const output = $('[data-order-summary]',form);
+    try {
+      const order = orderEstimate(orderInputs(form,'buy-'));
+      output.innerHTML = order ? `<span>Une pièce te revient à</span><strong>${order.unit}</strong>
+        <small>Total de la commande : ${esc(order.total)}. Sans la douane, les taxes et le transport payé à part.</small>` :
+        '<small>Le coût à l’unité s’affiche dès que le prix et la quantité sont remplis.</small>';
+    } catch (issue) { output.innerHTML = '<small>' + esc(issue.message) + '</small>'; }
   }
   function refreshSupplier(fill) {
     const goods = form.elements.type.value === 'goods';
@@ -112,6 +128,7 @@ export function productForm(ctx,id) {
     $('[data-supplier-section]',form).hidden = !goods;
     block('[data-new-supplier]',goods && kind === 'new');
     block('[data-purchase]',goods && !!kind);
+    $('[data-purchase-hint]',form).hidden = !!kind;
     $('[data-price-title]',form).textContent = (goods ? '3' : '2') + '. Le prix de vente';
     $('[data-price-help]',form).hidden = !goods || !!data.price;
     $('button[type="submit"]',form).textContent = goods && !id ? 'Enregistrer et calculer le prix' : 'Enregistrer';
@@ -121,6 +138,8 @@ export function productForm(ctx,id) {
       input('reference').value = ref?.reference || '';
       input('listing').value = ref?.listing || '';
       if (ref) for (const name of ['unitPrice','quantity']) input(name).value = comma(ref[name]);
+      for (const name of ['orderShipping','orderFee']) input(name).value = comma(ref?.[name]);
+      input('orderFeeMode').value = ref?.orderFeeMode || 'amount';
       input('exchangeRate').value = comma(ref?.exchangeRate);
       input('currency').value = ref?.currency || supplier?.currency || 'EUR';
     }
@@ -129,6 +148,8 @@ export function productForm(ctx,id) {
   form.elements.type.addEventListener('change',() => refreshSupplier(false));
   input('choice').addEventListener('change',() => refreshSupplier(true));
   input('currency').addEventListener('change',() => { input('exchangeRate').value = ''; refreshCurrency(); });
+  form.addEventListener('input',refreshSummary);
+  input('orderFeeMode').addEventListener('change',refreshSummary);
   refreshSupplier(true);
   return form;
 }
@@ -172,7 +193,7 @@ function supplierCard(product,refs,opts) {
   const change = product.archived ? '' : button(main ? 'Modifier' : 'Choisir un fournisseur','choose-supplier',main ? 'edit' : 'suppliers',main ? '' : 'primary',opts);
   return `<div><h2>Fournisseur</h2>${main ? `<p class="profile-main">${link(main.supplier.name,'suppliers/' + main.supplierId)}</p>
       <p>Référence · <strong>${esc(main.reference)}</strong>${activeRef(main) ? '' : ' · Archivée'}</p>
-      <p>${esc(comma(main.unitPrice))} ${esc(main.currency)} la pièce, par ${esc(main.quantity)}</p>
+      <p>${esc(offerText(main))}</p>
       ${/^https?:/i.test(main.listing || '') ? `<p><a class="text-link" href="${esc(main.listing)}" target="_blank" rel="noopener noreferrer">Voir l’annonce ${icon('external',15)}</a></p>` : ''}` :
       '<p>Aucun fournisseur choisi pour ce produit.</p>'}
     ${others.length ? `<p>${main ? 'Autres offres' : 'Offres déjà enregistrées'}</p><div class="product-buttons">${others.map(ref =>

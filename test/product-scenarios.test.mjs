@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from '../server.js';
 import { Store } from '../lib/store.js';
-import { simulateProduct, defaultFiscal, readCalculation, routeTaxes, calculatePurchase } from '../public/purchase-cost.mjs';
+import { simulateProduct, defaultFiscal, readCalculation, routeTaxes, calculatePurchase, orderTotal } from '../public/purchase-cost.mjs';
 
 const day = '2027-01-01';
 const profile = { customsCode:'611030', origin:'CN', dispatch:'CN' };
@@ -250,6 +250,31 @@ test('Le total payé au transitaire remplace les taux, sans deviner la TVA en fr
   check(local.total,'1300.00'); // Sans importation, le total du transitaire ne s’applique pas.
 });
 
+test('Livraison et frais de paiement Alibaba entrent dans le coût à l’unité, dans la devise de la commande', () => {
+  // 100 pièces à 10 USD, 200 USD de livraison et 36 USD de frais, à 0,90 € : 1 236 USD, soit 1 112,40 €.
+  const order = { quantity:'100', unitPrice:'10', currency:'USD', exchangeRate:'0,90', orderShipping:'200', orderFee:'36' };
+  const estimate = orderTotal(order);
+  check(estimate.total,'1236.00');
+  check(estimate.euros,'1112.40');
+  check(estimate.unit,'11.12');
+  check(orderTotal({ ...order,orderFee:'3',orderFeeMode:'percent' }).total,'1236.00'); // 3 % de 1 200 USD.
+  check(orderTotal({ ...order,orderShipping:'',orderFee:'' }).unit,'9.00');
+  assert.throws(() => orderTotal({ ...order,orderFee:'-1' }),/frais de paiement/);
+
+  // La livraison entre dans la valeur en douane. Les frais de paiement s’ajoutent au coût, hors base des taxes.
+  const {costs} = calc({GP:{ ...order,fees:{other:'50'} }}).GP;
+  check(costs.defaultBase,'1080.00');
+  check(costs.orderFee,'32.40');
+  check(costs.fees,'82.40');
+  check(costs.taxes.customs.amount,'43.20');
+  check(costs.taxes.octroi.amount,'75.60');
+  check(costs.total,'1308.20'); // 1 080 + 43,20 + 75,60 + 27 + 82,40.
+  const offer = calculatePurchase({ ...order,shipping:'10' });
+  check(offer.total,'1122.40');
+  // Un calcul d’avant la version 1.6 n’a pas ces cases et garde son résultat.
+  check(calc({GP:normal}).GP.costs.total,'1462.00');
+});
+
 const sheet = { name:'Lampe de test', type:'goods', unit:'u', price:0, cost:0, rate:850 };
 const offer = { reference:'SL-1', listing:'https://example.com/sl-1', unitPrice:'10', currency:'USD', exchangeRate:'0,90', quantity:'100' };
 const readState = async request => (await request('state')).json();
@@ -277,6 +302,17 @@ test('La fiche produit crée le fournisseur et son offre en une seule fois', asy
   assert.equal(state.purchaseRefs[0].unitPrice,'11.5');
   assert.equal(state.purchaseRefs[0].shipping,'35');
   assert.equal(String(state.purchaseRefs[0].delay),'12');
+
+  // La livraison et les frais Alibaba s’enregistrent avec l’offre et restent si la demande ne les contient pas.
+  const fees = {orderShipping:'200',orderFee:'2,9',orderFeeMode:'percent'};
+  const save = async purchase => assert.equal((await request('catalog/' + product.id,'PUT',{ ...product,purchase:{ ...offer,id:ref.id,...purchase } })).status,200);
+  const savedFees = async () => { const [item] = (await readState(request)).purchaseRefs; return [item.orderShipping,item.orderFee,item.orderFeeMode]; };
+  await save(fees);
+  assert.deepEqual(await savedFees(),['200','2.9','percent']);
+  await save({ unitPrice:'12' });
+  assert.deepEqual(await savedFees(),['200','2.9','percent']);
+  await save({ orderShipping:'',orderFee:'',orderFeeMode:'amount' });
+  assert.deepEqual(await savedFees(),['','','amount']);
 
   // Un fournisseur existant se choisit dans la liste, et « aucun » retire le lien sans effacer l’offre.
   const second = await (await request('catalog','POST',{ ...sheet,purchase:{ ...offer,supplierId:state.suppliers[0].id } })).json();
