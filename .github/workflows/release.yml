@@ -26,13 +26,29 @@ jobs:
         with:
           go-version-file: windows/updater/go.mod
           cache: false
-      - name: Vérifier le code, SQLite et les PDF
+      - name: Préparer Chrome pour les tests PDF
+        env:
+          CHROME_VERSION: '159.0.8154.112'
+          CHROME_SHA256: '698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802'
         run: |
           set -euo pipefail
-          browser="$(command -v google-chrome || command -v chromium)"
-          test -x "$browser"
+          archive="$RUNNER_TEMP/chrome-headless-shell.zip"
+          curl --fail --silent --show-error --retry 3 --max-time 120 \
+            --output "$archive" \
+            "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64/chrome-headless-shell-linux64.zip"
+          printf '%s  %s\n' "$CHROME_SHA256" "$archive" | sha256sum --check
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          browser="$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell"
+          "$browser" --version
+          printf 'CAPFACTURE_BROWSER=%s\n' "$browser" >> "$GITHUB_ENV"
+      - name: Vérifier le code, SQLite et les PDF
+        env:
+          CAPFACTURE_BROWSER_NO_SANDBOX: '1'
+        run: |
+          set -euo pipefail
+          test -x "$CAPFACTURE_BROWSER"
           npm run build
-          CAPFACTURE_BROWSER="$browser" CAPFACTURE_BROWSER_NO_SANDBOX=1 npm test
+          npm test
       - name: Vérifier le téléchargement, la préparation et la vérification d'intégrité
         working-directory: windows/updater
         run: go test ./...
