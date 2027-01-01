@@ -51,7 +51,7 @@ Paramètres d’exécution facultatifs
 
 ## Apparence et mises à jour
 
-Dans **Paramètres → Apparence du logiciel**, choisis les couleurs du menu, de la barre du haut, du bandeau et des actions. Les changements sont visibles tout de suite. Enregistre pour les conserver dans les deux espaces.
+Le bouton **Couleurs**, en haut de chaque page, ouvre **Paramètres → Couleurs du logiciel**. Choisis un thème prêt à l’emploi, ou règle une par une la barre de gauche, la barre du haut, le fond de la page, le bandeau de l’accueil et les boutons. Chaque choix est enregistré tout de suite pour les deux espaces. La couleur des textes s’adapte pour rester lisible. Le thème « D’origine » remet les couleurs de départ.
 
 L’installation Windows lit les Releases GitHub. Si une version est prête pendant que tu travailles, CapFacture affiche **Nouvelle version prête**. Enregistre ta saisie, puis clique sur **Redémarrer**. La version installée et la dernière vérification sont dans **Paramètres → Mises à jour**. En cas d’indisponibilité de GitHub, la version locale reste utilisable.
 

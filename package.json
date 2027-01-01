@@ -1,6 +1,6 @@
 {
   "name": "capfacture",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "description": "Facturation et suivi d'activité en local",
   "engines": { "node": ">=22.13" },

@@ -64,6 +64,11 @@ test('Les écrans principaux affichent des données cohérentes avec le serveur'
     assert.match(main.innerHTML, /Dernier calcul enregistré/);
     assert.match(main.innerHTML, /France hexagonale/);
     assert.match(visit('settings/taxes'), /Barèmes par code douanier/);
+    visit('settings');
+    for (const label of ['Barre de gauche','Barre du haut','Fond de la page','Bandeau de l’accueil','Boutons et menu actif']) {
+      assert.ok(main.innerHTML.includes('<strong>' + label + '</strong>'), label);
+    }
+    assert.match(nodes['#top'].innerHTML, /data-action="colors"/);
     globalThis.location = new URL(url + '/?mode=live');
     await import('../public/app.js?live');
     assert.match(main.innerHTML, /Complète le profil/);

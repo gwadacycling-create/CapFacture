@@ -52,6 +52,7 @@ const symbols = {
   archive: '<path d="M4 8h16v12H4zM3 4h18v4H3zm5 8h6"/>',
   trash: '<path d="M4 7h16m-14 0 1 13h10l1-13M9 7V4h6v3m-5 4v5m4-5v5"/>',
   back: '<path d="M19 12H5m5 5-5-5 5-5"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.6 0 2.2-1 2-2.3-.3-1.7.6-2.7 2.2-2.7H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10z"/><path d="M7.5 12h.01M9.5 7.8h.01M14.5 7.8h.01"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .6-1 1-1 2m0 3h.01"/>',
   wallet: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 8V5l14-2v3m4 5h-6v4h6m-4-2h.01"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
