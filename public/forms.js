@@ -279,7 +279,7 @@ export function settingsForm(state) {
         Afficher le lien et le QR code de signature sur les devis</label>
       <label class="inline-check wide"><input type="checkbox" name="documentPayment" ${data.documentPayment ? 'checked' : ''}>
         Afficher le lien et le QR code de paiement sur les factures</label>
-      <p class="muted form-note">Renseigne le lien HTTPS de ton prestataire dans chaque brouillon. Les couleurs et le logo s’appliquent aux nouvelles émissions.</p>`)}
+      <p class="muted form-note">Renseigne le lien HTTPS de ton prestataire dans chaque brouillon. Les PDF courants et les aperçus reprennent les couleurs et le logo actuels, y compris pour les documents déjà émis. Le bouton « Original émis » donne accès au PDF conservé à l’émission.</p>`)}
     </div>
     <div class="card settings-card">${section('TVA et règlement',
       selectField('Régime de l’entreprise', 'vatRegime', [['franchise','Franchise en base'],['vat','Assujetti avec TVA']], data.vatRegime, '', 'Sélectionner le régime') +

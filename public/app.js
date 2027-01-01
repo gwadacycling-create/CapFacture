@@ -8,6 +8,7 @@ import { bindProductPage, historyDetail } from './product-scenario.js';
 import { fiscalPage, bindFiscalPage, rateForm } from './fiscal-ui.js';
 import { markets, channels } from './purchase-cost.mjs';
 import { purchaseOrderForm, purchaseOrderPage } from './purchase-order-ui.js';
+import { applyTheme, appearanceForm, bindAppearance } from './appearance-ui.js';
 
 const url = new URL(location.href);
 let mode = url.searchParams.get('mode') === 'live' ? 'live' : 'demo';
@@ -19,6 +20,9 @@ let filter = '';
 let archives = false;
 let mobileMenu = false;
 let toastTimer;
+let updateStatus;
+let restarting = false;
+const unsavedForms = new WeakSet();
 const catalogFilter = {market:'GP',channel:'b2c',sort:'name',category:''};
 const dialog = $('#dialog');
 const byId = (list, id) => list.find(item => item.id === id);
@@ -121,8 +125,10 @@ const actionId = id => 'data-id="' + esc(id) + '"';
 const newRecord = (label, kind) => button(label, 'new-record', 'plus', 'primary', 'data-kind="' + kind + '"');
 const newDoc = (label, kind, primary = true) => button(label, 'new-doc', 'plus', primary ? 'primary' : '', 'data-kind="' + kind + '"');
 
+const companyLabel = () => state.settings.tradeName || state.settings.name || 'Mon entreprise';
+
 function menu() {
-  const label = mode === 'demo' ? 'Atelier Méridien' : state.settings.tradeName || state.settings.name || 'Mon entreprise';
+  const label = companyLabel();
   $('#sidebar').innerHTML = `<a class="brand" href="#dashboard"><img src="/icon.svg" width="38" height="38" alt="">
     <span><strong>CapFacture</strong><small>Gestion & facturation</small></span></a>
     <div class="side-business">${avatar(label,0)}<div><strong>${esc(label)}</strong><small>${mode === 'demo' ? 'Espace de démonstration' : 'Espace professionnel'}</small></div></div>
@@ -135,13 +141,13 @@ function menu() {
 }
 function topbar() {
   const route = current().route;
-  const label = mode === 'demo' ? 'CapFacture Démo' : state.settings.tradeName || state.settings.name || 'CapFacture';
+  const label = companyLabel();
   $('#top').innerHTML = `<div class="breadcrumbs">
       <button class="icon-btn mobile-button" data-action="menu" aria-label="Menu" aria-expanded="${mobileMenu}">${icon('menu')}</button>
       <span>Gestion commerciale</span><span class="crumb-mark">/</span><strong>${paths[route]}</strong>
     </div><div class="top-actions"><button class="top-search" type="button" data-action="global-search">
     ${icon('search',17)}<span>Rechercher</span><kbd>Ctrl K</kbd></button>
-    <span class="workspace-pill">${mode === 'demo' ? 'Démo' : 'Local'}</span>${avatar(label,0)}</div>`;
+    <span class="workspace-pill">${mode === 'demo' ? 'Espace de démonstration' : 'Espace professionnel'}</span>${avatar(label,0)}</div>`;
 }
 
 function monthBuckets(range) {
@@ -166,7 +172,7 @@ function chart(range) {
   const net = new Map(months.map(month => [month.key, { sales: 0, cash: 0 }]));
   for (const doc of issuedSales()) {
     const bucket = net.get(plottedKey(doc.issued, range));
-    if (bucket) bucket.sales += doc.totals.ht * (doc.kind === 'credit' ? -1 : 1);
+    if (bucket) bucket.sales += doc.totals.gross * (doc.kind === 'credit' ? -1 : 1);
   }
   for (const payment of state.payments) {
     const bucket = net.get(plottedKey(payment.date, range));
@@ -185,18 +191,18 @@ function chart(range) {
   const grid = Array.from({length: 4}, (_, i) => {
     const value = min + (max-min)*i/3;
     const y = xy(value, 'y');
-    return `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="#e6ebe7" stroke-dasharray="3 4"/>
+    return `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="var(--line)" stroke-dasharray="3 4"/>
       <text x="${left-12}" y="${y+4}" text-anchor="end">${esc(compact(value))} €</text>`;
   }).join('');
-  return `<svg class="trend-chart" viewBox="0 0 690 225" role="img" aria-label="Évolution du montant facturé hors taxes et encaissé toutes taxes comprises">
-    <defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#9ad0b7" stop-opacity=".55"/>
-    <stop offset="1" stop-color="#d8efe0" stop-opacity=".06"/></linearGradient></defs>
+  return `<svg class="trend-chart" viewBox="0 0 690 225" role="img" aria-label="Évolution du montant facturé et encaissé toutes taxes comprises">
+    <defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="var(--green)" stop-opacity=".55"/>
+    <stop offset="1" stop-color="var(--green)" stop-opacity=".06"/></linearGradient></defs>
     ${grid}<polygon points="${xy(0,'x')},${xy(0,'y')} ${p} ${xy(months.length-1,'x')},${xy(0,'y')}" fill="url(#chartFill)"/>
-    <polyline points="${p}" fill="none" stroke="#277858" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
-    <polyline points="${line('cash')}" fill="none" stroke="#a57730" stroke-width="2" stroke-dasharray="4 5" stroke-linecap="round"/>
-    ${months.map((month,i) => `<g><circle cx="${xy(i,'x')}" cy="${xy(records[i].sales,'y')}" r="3.3" fill="#277858"><title>
-    ${esc(month.title + ' · Facturé ' + money(records[i].sales) + ' HT · Encaissé ' + money(records[i].cash) + ' TTC')}</title></circle>
-    <text x="${xy(i,'x')}" y="214" text-anchor="middle">${esc(month.title)}</text></g>`).join('')}</svg>`;
+    <polyline points="${p}" fill="none" stroke="var(--link)" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline points="${line('cash')}" fill="none" stroke="var(--chart-cash)" stroke-width="2" stroke-dasharray="4 5" stroke-linecap="round"/>
+    ${months.map((month,i) => `<g><circle cx="${xy(i,'x')}" cy="${xy(records[i].sales,'y')}" r="3.3" fill="var(--link)"><title>
+    ${esc(month.title + ' · Facturé ' + money(records[i].sales) + ' TTC · Encaissé ' + money(records[i].cash) + ' TTC')}</title></circle>
+    <text x="${xy(i,'x')}" y="214" text-anchor="middle">${esc(month.title + (i === months.length - 1 ? ' *' : ''))}</text></g>`).join('')}</svg>`;
 }
 
 function ranking(sales, maximum = 5) {
@@ -226,6 +232,23 @@ function metric(title, value, caption, glyph, theme) {
     <span class="metric-icon ${theme}">${icon(glyph,19)}</span></div><strong>${money(value)}</strong><p>${esc(caption)}</p></div>`;
 }
 
+const countLabel = (count, singular, plural) => count + ' ' + (count === 1 ? singular : plural);
+
+function dashboardBanner(invoices, late) {
+  const soon = shiftDay(state.today, 7);
+  const reminder = state.docs.filter(doc => doc.kind === 'quote' && doc.state === 'issued' &&
+    doc.due >= state.today && (doc.issued <= shiftDay(state.today,-7) || doc.due <= soon)).length;
+  const due = invoices.filter(doc => doc.due >= state.today && doc.due <= soon)
+    .sort((a,b) => a.due.localeCompare(b.due));
+  return `<section class="hero"><div class="hero-copy"><h2>À suivre</h2>
+      <ul class="hero-items">
+        <li><a href="#invoices"><strong>${countLabel(late.length,'facture en retard','factures en retard')}</strong> · ${money(total(late,doc => doc.balance))}</a></li>
+        <li><a href="#quotes"><strong>${countLabel(reminder,'devis à relancer','devis à relancer')}</strong></a></li>
+        <li><a href="#invoices${due[0] ? '/' + esc(due[0].id) : ''}"><strong>${countLabel(due.length,'échéance dans les 7 jours','échéances dans les 7 jours')}</strong>
+        ${due[0] ? ' · première le ' + date(due[0].due) : ''}</a></li>
+      </ul></div>${button('Masquer le bandeau','toggle-banner','','hero-link')}</section>`;
+}
+
 function dashboard() {
   const bounds = interval(state.today, period);
   const sales = issuedSales().filter(doc => bounds.includes(doc.issued));
@@ -235,21 +258,20 @@ function dashboard() {
   const name = mode === 'live' ? state.settings.tradeName || state.settings.name : '';
   return heading(name ? 'Tableau de bord · ' + name : 'Tableau de bord',
     'Suis tes ventes, tes règlements et tes clients.', select('period',Object.entries(ranges),period,'data-period aria-label="Période du tableau de bord"') +
-    newDoc('Nouveau devis','quote',false) + newDoc('Nouvelle facture','invoice')) +
+    newDoc('Nouveau devis','quote',false) + newDoc('Nouvelle facture','invoice') +
+    (!state.appearance.showBanner ? button('Afficher le bandeau','toggle-banner') : '')) +
     (mode === 'live' && !state.settings.siren ? `<div class="info-box setup"><span>Complète le profil de ton entreprise pour pouvoir émettre des documents.</span>${link('Configurer','settings')}</div>` : '') +
-    `<section class="hero"><div class="hero-lines"></div><div class="hero-copy"><span>${icon('reports',17)} Suivi commercial</span>
-      <h2>Ton activité en un coup d’œil</h2><p>Devis en cours, paiements et échéances à suivre.</p></div>
-      <a class="hero-link" href="#invoices">Voir les factures ${icon('external',16)}</a></section>
-    <section class="metrics" aria-label="Indicateurs de facturation">
+    (state.appearance.showBanner ? dashboardBanner(invoices,late) : '') +
+    `<section class="metrics" aria-label="Indicateurs de facturation">
     ${metric('Facturé HT',total(sales,doc => doc.totals.ht*(doc.kind==='credit'?-1:1)),'Avoirs déduits sur la période','reports','mint')}
     ${metric('Encaissé TTC',total(receipts,payment => payment.amount),'Règlements nets sur la période','cash','mint')}
-    ${metric('À encaisser TTC',total(invoices,doc => doc.balance),invoices.length + ' facture(s) ouverte(s), toutes dates','time','sand')}
-    ${metric('En retard TTC',total(late,doc => doc.balance),late.length + ' facture(s) échue(s), toutes dates','alert','rose')}
+    ${metric('À encaisser TTC',total(invoices,doc => doc.balance),countLabel(invoices.length,'facture ouverte','factures ouvertes') + ', toutes dates','time','sand')}
+    ${metric('En retard TTC',total(late,doc => doc.balance),countLabel(late.length,'facture échue','factures échues') + ', toutes dates','alert','rose')}
     </section>
     <div class="dashboard-grid"><section class="card chart-card"><div class="card-head"><div>
     <h2>Évolution de l’activité</h2><p>Facturation et règlements par mois ou par semaine</p></div>
     <span class="card-symbol">${icon('reports',19)}</span></div>
-    <div class="chart-body">${chart(period)}</div><div class="legend"><span><i></i> Facturé HT</span><span><i></i> Encaissé TTC</span>
+    <div class="chart-body">${chart(period)}</div><div class="legend"><span><i></i> Facturé TTC</span><span><i></i> Encaissé TTC</span><span>* Mois en cours, données incomplètes</span>
     ${period === 'all' ? '<span>Graphique sur les 12 derniers mois</span>' : ''}</div></section>${rankingCard(sales)}</div>
     <section class="card recent"><div class="card-head"><div><h2>Documents récents</h2><p>Devis, factures et avoirs</p></div>${link('Toutes les factures','invoices')}</div>
     ${docsTable(sortedDocs(state.docs).slice(0,5),true)}</section>`;
@@ -322,7 +344,7 @@ function docDetail(doc) {
   return `<a class="text-link back-link" href="#${quote ? 'quotes' : 'invoices'}">${icon('back',17)} ${quote ? 'Tous les devis' : 'Toutes les factures'}</a>` +
     heading(doc.title, (doc.number || 'Brouillon') + ' · ' + names[doc.kind], controls.join('')) +
     `<div class="detail-grid"><iframe class="document-preview" title="Aperçu du document" src="${resource}/view"></iframe>
-    <div class="detail-aside"><section class="card side-card"><h2>Actions</h2>${pdf}${recipientView}
+    <div class="detail-aside"><section class="card side-card"><h2>Actions</h2>${pdf}${doc.hasOriginal ? `<a class="btn" href="${resource}/original">${icon('download',17)} Original émis</a>` : ''}${recipientView}
     ${doc.number ? `<a class="btn" href="${resource}/html">${icon('download',17)} Télécharger la vue HTML</a>` : ''}
     ${doc.status === 'paid' ? `<a class="btn" href="${resource}/pdf?copie=reglement">${icon('download',17)} Copie PDF avec règlement</a>` : ''}
     ${doc.number ? `<a class="btn" href="${esc(email)}">${icon('mail',17)} Préparer l’e-mail</a>` : ''}
@@ -500,7 +522,8 @@ function reportsPage() {
 }
 function settingsPage() {
   return heading('Paramètres','Identité, mentions des documents et sauvegarde des données.') +
-    `<div class="settings-grid"><div>${settingsForm(state)}</div><aside class="card side-card">
+    `<div class="settings-grid"><div>${appearanceForm(state.appearance.theme)}${settingsForm(state)}</div><aside class="card side-card">
+    <h2>Mises à jour</h2><div id="update-settings"></div>
     <h2>Fiscalité des produits</h2>${link('TVA, barèmes et seuil de marge','settings/taxes')}
     <h2>Sauvegarde locale</h2><p>Télécharge une copie de la base ${mode === 'demo' ? 'de démonstration' : 'de ton entreprise'}.</p>
     <a class="btn" href="${base()}backup">${icon('download',17)} Sauvegarder la base</a>
@@ -514,6 +537,7 @@ function render() {
   if (!state) return;
   const { route, id, selection } = current();
   document.title = paths[route] + ' · CapFacture';
+  applyTheme(state.appearance.theme);
   menu();
   topbar();
   let view;
@@ -541,8 +565,10 @@ function render() {
       record ? recordDetail(route,record) : empty('Fiche introuvable','Consulte les fiches de cet espace.',link('Revenir',route)) : recordListing(route);
   }
   main.innerHTML = view;
+  paintUpdate();
   if (product) bindProductPage(context(),product,refsFor(state,product));
   if (route === 'settings' && id === 'taxes') bindFiscalPage(context());
+  if (route === 'settings' && id !== 'taxes') bindAppearance($('#appearance-form'), { state, api, message });
   if (route === 'settings' && id !== 'taxes') $('#settings-form').addEventListener('submit',async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -602,7 +628,50 @@ function chooseMode() {
     });
 }
 
+function paintUpdate() {
+  const panel = $('#update-settings');
+  if (panel) {
+    panel.innerHTML = updateStatus ? `<p>Version installée · <strong>${esc(updateStatus.version)}</strong></p>
+      <p>Dernière vérification · ${updateStatus.lastChecked ? esc(new Date(updateStatus.lastChecked).toLocaleString('fr-FR')) : 'Aucune vérification'}</p>
+      ${updateStatus.checkStatus === 'indisponible' ? '<p>La dernière vérification a échoué.</p>' : ''}
+      ${!updateStatus.enabled ? '<p>Mises à jour automatiques disponibles avec l’installation Windows.</p>' : ''}` : '<p>Lecture de la version…</p>';
+  }
+  const alert = $('#update-alert');
+  if (alert) {
+    alert.hidden = !updateStatus?.available;
+    const label = $('[data-update-version]',alert);
+    if (label) label.textContent = updateStatus?.available ? 'Nouvelle version prête · ' + updateStatus.available : '';
+  }
+}
+
+async function refreshUpdate() {
+  try { updateStatus = await api('updates'); paintUpdate(); } catch { /* L’application reste utilisable. */ }
+}
+
+for (const name of ['input','change']) document.addEventListener(name, event => {
+  const form = event.target.closest('form');
+  if (form) unsavedForms.add(form);
+});
+document.addEventListener('capfacture:dirty', event => unsavedForms.add(event.target));
+document.addEventListener('capfacture:saved', event => unsavedForms.delete(event.target));
+
 const actions = {
+  'restart-update': async element => {
+    if (restarting) return;
+    if (dialog.open || [...main.querySelectorAll('form')].some(form => unsavedForms.has(form))) {
+      message('Enregistre ou annule la saisie ouverte avant de redémarrer.',true);
+      return;
+    }
+    restarting = true;
+    try { await api('updates/restart','POST'); }
+    catch (error) { restarting = false; throw error; }
+    element.disabled = true;
+    message('CapFacture redémarre avec la nouvelle version.');
+  },
+  'toggle-banner': async () => {
+    state.appearance = await api('appearance','PUT',{ showBanner:!state.appearance.showBanner });
+    render();
+  },
   'close': () => dialog.close(),
   'menu': () => { mobileMenu = !mobileMenu; menu(); topbar(); },
   'switch': chooseMode,
@@ -737,5 +806,12 @@ window.addEventListener('hashchange',() => {
   main.focus({preventScroll:true});
   window.scrollTo({top:0});
 });
-try { await load(); render(); }
+try {
+  await load();
+  render();
+  if ($('#update-alert')) {
+    refreshUpdate();
+    setInterval(refreshUpdate, 12000);
+  }
+}
 catch (error) { main.innerHTML = empty('CapFacture est indisponible',error.message); }
