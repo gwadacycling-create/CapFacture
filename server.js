@@ -304,7 +304,8 @@ function createServer(options = {}) {
       if (['clients','catalog','projects','expenses','tasks','suppliers','purchaseRefs','taxRates'].includes(resource)) {
         if ((method === 'PUT' && id && !action) || (method === 'POST' && !id)) {
           const values = await body(request);
-          return json(response, transact(() => ledger.saveRecord(resource, id, values)), id ? 200 : 201);
+          return json(response, transact(() => resource === 'catalog' ? ledger.saveProduct(id, values) :
+            ledger.saveRecord(resource, id, values)), id ? 200 : 201);
         }
         if (method === 'PUT' && id && action === 'archive') {
           const values = await body(request);

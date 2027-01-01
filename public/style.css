@@ -289,25 +289,17 @@ dd { margin:0; font-size:12.5px; font-variant-numeric:tabular-nums; color:var(--
 .product-image { width:83px; height:83px; }
 .product-buttons,.calculation-history { display:flex; flex-wrap:wrap; gap:8px; margin-top:9px; }
 .calculation-history { padding:0 16px 15px; }
-.product-top-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:11px; padding:0 16px 8px; }
-.product-rule { padding:0 16px 12px; }
 .market-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:0 16px 15px; gap:13px; }
 .cost-market { background:var(--panel); border:1px solid var(--line); border-radius:11px; padding:12px; min-width:0; }
 .cost-market h3 { font-size:14px; margin-bottom:7px; }
 .cost-market h4 { font-size:13px; margin:9px 0; }
-.cost-market .identity-fields { margin-top:8px; }
 .cost-market dt { overflow-wrap:anywhere; }
 .cost-market dd { white-space:normal; text-align:right; }
-.tax-product-row { margin-bottom:7px; align-items:start; }
-.actual-bases { margin-bottom:12px; }
 .product-tax-table { margin-block:8px; }
 .product-tax-table th,.product-tax-table td { padding-inline:5px; }
 .product-tax-table td small { overflow-wrap:anywhere; max-width:175px; }
-.cost-channel { border-top:1px solid var(--line); margin-top:13px; }
 .sale-output,.proposal { background:var(--tint); border-radius:8px; padding:9px; margin-top:8px; }
 .proposal { background:var(--surface); }
-.proposal .btn { margin-top:7px; }
-.product-save { padding:0 16px 15px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:9px; }
 .tariff-source { overflow-wrap:anywhere; max-width:240px; }
 .naked-btn { background:transparent; border:0; padding:0; text-align:left; line-height:inherit; }
 .naked-btn:hover { text-decoration:underline; text-underline-offset:3px; }
@@ -347,6 +339,71 @@ dd { margin:0; font-size:12.5px; font-variant-numeric:tabular-nums; color:var(--
 .toast { display:none; position:fixed; right:22px; bottom:18px; z-index:9; padding:10px 14px; border-radius:10px; color:var(--on-primary); background:var(--green); box-shadow:0 6px 21px var(--overlay-shadow); }
 .toast.visible { display:flex; gap:8px; align-items:center; }
 .toast.error { background:var(--status-error-bg); color:var(--surface); }
+.more-options summary { color:var(--link); font-size:13px; font-weight:700; cursor:pointer; padding:5px 0; }
+.more-options[open]>summary { margin-bottom:9px; }
+.form-section+.more-options { margin-top:17px; }
+.form-grid.identity-fields { margin-top:2px; }
+.identity-fields[hidden],.tax-entry[hidden],.field[hidden],.inline-check[hidden] { display:none; }
+.profile-main { font-size:15px !important; font-weight:700; color:var(--ink) !important; }
+.saved-calculations { padding:10px 16px; }
+.saved-calculations .card-head,.saved-calculations .market-grid,.saved-calculations .calculation-history { padding-inline:0; }
+.price-page { display:grid; grid-template-columns:minmax(0,1.75fr) minmax(270px,1fr); align-items:start; gap:14px; margin-bottom:15px; }
+.price-steps,.market-steps { display:grid; gap:12px; min-width:0; }
+.market-steps { border:0; margin:0; padding:0; }
+.market-steps[hidden] { display:none; }
+.price-step,.price-scope { padding:16px 18px; }
+.price-step h2,.price-scope h2,.price-result h2 { font-size:17px; }
+.price-step>h2 { display:flex; align-items:center; gap:9px; margin-bottom:13px; }
+.price-step h3 { font-size:14px; margin-bottom:9px; }
+.price-step .form-grid { align-items:end; }
+.price-step .form-note { margin-top:8px; }
+.price-details { padding-block:9px; }
+.price-page { counter-reset:step; }
+.step-number::before { counter-increment:step; content:counter(step); }
+.step-number { flex:none; display:grid; place-items:center; width:26px; height:26px; border-radius:50%; color:var(--on-primary); background:var(--green); font-size:13px; }
+.scope-choices { display:flex; flex-wrap:wrap; gap:12px 26px; margin-top:13px; }
+.scope-choices span:first-child { font-size:12px; font-weight:650; }
+.scope-choices .chips { margin-top:6px; }
+.price-scope>.form-grid { margin-top:14px; }
+.chips { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:11px; }
+.scope-choices .chips { margin-bottom:0; }
+.chip { position:relative; cursor:pointer; }
+.chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.chip span { display:block; padding:8px 13px; border:1px solid var(--line); border-radius:999px; background:var(--surface); color:var(--ink); font-size:13px; font-weight:600; }
+.chip input:checked+span { color:var(--on-primary); background:var(--green); border-color:var(--green); }
+.chip input:focus-visible+span { outline:2px solid var(--link); outline-offset:2px; }
+.market-tabs { display:flex; gap:6px; }
+.market-tabs[hidden],.market-tab[hidden] { display:none; }
+.market-tab { padding:9px 14px; border:1px solid var(--line); border-radius:9px; color:var(--ink); background:var(--surface); font-size:13px; font-weight:650; }
+.market-tab[aria-pressed="true"] { border-color:var(--link); color:var(--link); background:var(--tint); }
+[data-own-purchase]>.field,[data-own-purchase]>.form-note { margin-bottom:11px; }
+.import-taxes { margin-top:15px; padding-top:13px; border-top:1px solid var(--line); }
+.tax-entries { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:11px 13px; }
+.tax-entries .form-note { grid-column:1/-1; margin:0; }
+.tax-entries[hidden],.import-taxes[hidden],.import-taxes .form-grid[hidden] { display:none; }
+.tax-entry { display:grid; grid-template-columns:minmax(0,1fr) 58px; align-items:end; gap:5px; }
+.sale-channel { margin:0; }
+.sale-channel:not([hidden])~.sale-channel { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+.sale-channel .more-options { margin-top:9px; }
+.price-result { position:sticky; top:14px; display:grid; gap:10px; padding:17px 18px; }
+.price-result>.btn { justify-content:center; }
+.price-result .btn { width:100%; justify-content:center; }
+.result-cost,.result-gain { margin:13px 0 7px; }
+.result-cost span,.result-gain span,.result-price span:first-child { display:block; color:var(--muted); font-size:13px; }
+.result-cost strong,.result-gain strong { display:block; margin-top:2px; font-size:29px; letter-spacing:-.6px; line-height:1.15; font-variant-numeric:tabular-nums; }
+.result-gain strong { color:var(--link); }
+.result-gain.loss strong { color:var(--danger); }
+.result-sale { margin-top:13px; padding-top:13px; border-top:1px solid var(--line); }
+.result-sale h3 { font-size:14px; margin-bottom:8px; }
+.result-sale .btn { margin:8px 0 4px; }
+.result-price { display:flex; flex-wrap:wrap; align-items:center; gap:3px 9px; }
+.result-price span:first-child { flex-basis:100%; }
+.result-price strong { font-size:19px; font-variant-numeric:tabular-nums; }
+.result-missing,.result-warning { margin-top:9px; padding:9px 11px; border-radius:8px; background:var(--status-pending-bg); color:var(--status-pending-ink); font-size:13px; line-height:1.45; }
+.result-missing ul { margin:4px 0 0; padding-left:18px; }
+.sheet-price { margin:0 0 11px; }
+.sheet-price .btn { margin:7px 0 0; display:flex; }
+.price-result .muted { font-size:12.5px; line-height:1.5; }
 @media (min-width:1450px) {
   .shell { grid-template-columns:246px minmax(0,1fr); }
   .main,.topbar { padding-left:38px; padding-right:38px; }
@@ -366,6 +423,10 @@ dd { margin:0; font-size:12.5px; font-variant-numeric:tabular-nums; color:var(--
   .topbar { position:sticky; top:0; z-index:4; min-height:54px; }
   .mobile-button { display:inline-grid; }
   .main { padding-top:20px; }
+}
+@media (max-width:980px) {
+  .price-page { grid-template-columns:minmax(0,1fr); }
+  .price-result { position:static; }
 }
 @media (max-width:670px) {
   .main,.topbar { padding-left:13px; padding-right:13px; }
@@ -388,7 +449,8 @@ dd { margin:0; font-size:12.5px; font-variant-numeric:tabular-nums; color:var(--
   .document-summary { grid-template-columns:1fr; }
   .tax-line { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .tax-line label:last-child { grid-column:1/-1; }
-  .market-grid,.product-top-fields { grid-template-columns:1fr; }
+  .market-grid { grid-template-columns:1fr; }
+  .tax-entries { grid-template-columns:1fr; }
   .product-tax-table table { min-width:290px; }
 }
 @media (prefers-reduced-motion:reduce) {
