@@ -148,6 +148,7 @@ function topbar() {
       <span>Gestion commerciale</span><span class="crumb-mark">/</span><strong>${paths[route]}</strong>
     </div><div class="top-actions"><button class="top-search" type="button" data-action="global-search">
     ${icon('search',17)}<span>Rechercher</span><kbd>Ctrl K</kbd></button>
+    <button class="top-search" type="button" data-action="colors" aria-label="Couleurs du logiciel">${icon('palette',17)}<span>Couleurs</span></button>
     <span class="workspace-pill">${mode === 'demo' ? 'Espace de démonstration' : 'Espace professionnel'}</span>${avatar(label,0)}</div>`;
 }
 
@@ -661,7 +662,6 @@ for (const name of ['input','change']) document.addEventListener(name, event => 
   const form = event.target.closest('form');
   if (form) unsavedForms.add(form);
 });
-document.addEventListener('capfacture:dirty', event => unsavedForms.add(event.target));
 document.addEventListener('capfacture:saved', event => unsavedForms.delete(event.target));
 
 const actions = {
@@ -676,6 +676,11 @@ const actions = {
     catch (error) { restarting = false; throw error; }
     element.disabled = true;
     message('CapFacture redémarre avec la nouvelle version.');
+  },
+  'colors': () => {
+    const form = $('#appearance-form');
+    if (form) form.scrollIntoView({ behavior:'smooth', block:'center' });
+    else go('settings');
   },
   'toggle-banner': async () => {
     state.appearance = await api('appearance','PUT',{ showBanner:!state.appearance.showBanner });

@@ -2,12 +2,12 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readdirSync } = require('node:fs');
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync } = require('node:fs');
 const { DatabaseSync } = require('node:sqlite');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { createServer } = require('../server');
-const { contrast, themeTokens } = require('../public/interface-theme.mjs');
+const { contrast, originalTheme, themeTokens } = require('../public/interface-theme.mjs');
 const { readJson, selectVersion, writeJson } = require('../windows/bootstrap');
 const { createUpdates } = require('../lib/windows-updates');
 
@@ -17,8 +17,8 @@ function temporary(t) {
   return directory;
 }
 
-const bright = { sidebar:'#fff5a0', top:'#ffffff', banner:'#f3ffff', primary:'#ffab42' };
-const dark = { sidebar:'#130b28', top:'#050b16', banner:'#102144', primary:'#103468' };
+const bright = { sidebar:'#fff5a0', top:'#ffffff', page:'#fffbe8', banner:'#f3ffff', primary:'#ffab42' };
+const dark = { sidebar:'#130b28', top:'#050b16', page:'#1b2b44', banner:'#102144', primary:'#103468' };
 
 test('Les couleurs validées sont communes aux espaces et restent après redémarrage', async t => {
   const directory = temporary(t);
@@ -47,14 +47,33 @@ test('Les couleurs validées sont communes aux espaces et restent après redéma
   } finally { await second.close(); }
 });
 
+test('Un réglage enregistré avant le fond de page garde ses quatre couleurs', async t => {
+  const directory = temporary(t);
+  const { page, ...older } = dark;
+  writeFileSync(join(directory,'apparence.json'), JSON.stringify({ theme:older, showBanner:true }));
+  const server = createServer({ directory });
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  const base = 'http://127.0.0.1:' + server.address().port + '/api/demo/';
+  try {
+    const state = await (await fetch(base + 'state')).json();
+    assert.deepEqual(state.appearance.theme, { ...older, page:originalTheme.page });
+    const response = await fetch(base + 'appearance', { method:'PUT', headers:{ 'x-capfacture':'1', 'content-type':'application/json' },
+      body:JSON.stringify({ theme:{ page } }) });
+    assert.deepEqual((await response.json()).theme, dark);
+    assert.deepEqual(JSON.parse(readFileSync(join(directory,'apparence.json'),'utf8')).theme, dark);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 test('Les couleurs extrêmes gardent un contraste de texte d’au moins 4,5:1', () => {
   const surfaces = [
     ['--side','--side-ink'], ['--side-hover','--side-hover-ink'], ['--top','--top-ink'],
     ['--top-hover','--top-hover-ink'], ['--hero','--hero-ink'],
-    ['--green','--on-primary'], ['--primary-hover','--on-primary-hover'], ['--tint','--link']
+    ['--canvas','--canvas-ink'], ['--canvas','--canvas-muted'], ['--canvas','--canvas-link'],
+    ['--side-active','--side-active-ink'], ['--side-active-hover','--side-active-hover-ink'], ['--green','--on-primary'], ['--primary-hover','--on-primary-hover'], ['--tint','--link']
   ];
-  for (const theme of [bright,dark, { ...dark, primary:'#777777' }]) {
+  for (const theme of [bright,dark, { ...dark, primary:'#777777' }, { ...bright, page:'#777777' }, { ...dark, primary:dark.sidebar }]) {
     const tokens = themeTokens(theme);
+    assert.ok(contrast(tokens['--side'],tokens['--side-active']) >= 1.5, 'menu actif');
     for (const [bg,ink] of surfaces) assert.ok(contrast(tokens[bg],tokens[ink]) >= 4.5, bg);
     assert.ok(contrast(tokens['--link'],'#ffffff') >= 4.5);
   }
