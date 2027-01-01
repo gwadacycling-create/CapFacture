@@ -1,0 +1,132 @@
+name: Vérifier et publier CapFacture
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capfacture-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Build, tests et PDF Cartes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: windows/updater/go.mod
+          cache: false
+      - name: Vérifier le code, SQLite et les PDF
+        run: |
+          set -euo pipefail
+          browser="$(command -v google-chrome || command -v chromium)"
+          test -x "$browser"
+          npm run build
+          CAPFACTURE_BROWSER="$browser" CAPFACTURE_BROWSER_NO_SANDBOX=1 npm test
+      - name: Vérifier le téléchargement, la préparation et la vérification d'intégrité
+        working-directory: windows/updater
+        run: go test ./...
+
+  package:
+    name: Fabriquer le ZIP Windows
+    needs: tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: windows/updater/go.mod
+          cache: false
+      - name: Compiler l’exécutable Windows et assembler le ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:GOOS = 'windows'
+          $env:GOARCH = 'amd64'
+          $env:CGO_ENABLED = '0'
+          New-Item -ItemType Directory -Force build | Out-Null
+          Push-Location windows/updater
+          go build -buildvcs=false -trimpath '-ldflags=-s -w -H windowsgui' -o ../../build/CapFacture-Updates.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          python scripts/package-release.py build/CapFacture-Updates.exe build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capfacture-windows
+          path: build/CapFacture-Windows-amd64.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publier la nouvelle version sur main
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [tests, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: capfacture-windows
+          path: build
+      - name: Détecter la hausse de version
+        id: version
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          git show "$BEFORE:package.json" > "$RUNNER_TEMP/package-before.json"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          from pathlib import Path
+
+          def version(path):
+              text = json.loads(Path(path).read_text())["version"]
+              if not re.fullmatch(r"(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})", text):
+                  raise ValueError(f"Numéro de version invalide : {text}")
+              return text, tuple(map(int,text.split(".")))
+
+          text, current = version("package.json")
+          _, previous = version(Path(os.environ["RUNNER_TEMP"])/"package-before.json")
+          if current > previous:
+              print(f"tag=v{text}")
+          PY
+      - name: Publier la Release GitHub
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          asset=build/CapFacture-Windows-amd64.zip
+          test -s "$asset"
+          if ! gh release view "$TAG" --json isDraft >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "CapFacture ${TAG#v}" --generate-notes
+          fi
+          draft=$(gh release view "$TAG" --json isDraft --jq '.isDraft')
+          if [ "$draft" = true ] && ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq 'CapFacture-Windows-amd64.zip'; then
+            gh release upload "$TAG" "$asset"
+          fi
+          digest=$(sha256sum "$asset" | cut -d' ' -f1)
+          release_api=$(gh release view "$TAG" --json apiUrl --jq '.apiUrl')
+          release_id=${release_api##*/}
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq '.assets[] | select(.name == "CapFacture-Windows-amd64.zip") | .digest')
+          test "$published" = "sha256:$digest"
+          if [ "$draft" = true ]; then
+            gh release edit "$TAG" --draft=false --latest
+          fi
+          gh release view "$TAG" --json url --jq '.url'
