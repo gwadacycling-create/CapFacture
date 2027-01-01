@@ -348,6 +348,7 @@ function docDetail(doc) {
     (doc.seller.tradeName || doc.seller.name));
   return `<a class="text-link back-link" href="#${quote ? 'quotes' : 'invoices'}">${icon('back',17)} ${quote ? 'Tous les devis' : 'Toutes les factures'}</a>` +
     heading(doc.title, (doc.number || 'Brouillon') + ' · ' + names[doc.kind], controls.join('')) +
+    (doc.ownClient ? `<div class="info-box warning" role="alert"><span>Le client choisi, <b>${esc(doc.buyer.name)}</b>, est ta propre entreprise (même SIREN). Modifie le brouillon et choisis le client qui achète. Pour afficher ce nom comme vendeur, renseigne « Nom commercial » dans Paramètres.</span></div>` : '') +
     `<div class="detail-grid"><iframe class="document-preview" title="Aperçu du document" src="${resource}/view"></iframe>
     <div class="detail-aside"><section class="card side-card"><h2>Actions</h2>${pdf}${doc.hasOriginal ? `<a class="btn" href="${resource}/original">${icon('download',17)} Original émis</a>` : ''}${recipientView}
     ${doc.number ? `<a class="btn" href="${resource}/html">${icon('download',17)} Télécharger la vue HTML</a>` : ''}

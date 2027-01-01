@@ -57,6 +57,8 @@ L’installation Windows lit les Releases GitHub. Si une version est prête pend
 
 ## Documents Cartes
 
+- **Une seule page quand c’est possible.** Chaque information apparaît une fois. Le SIRET, l’immatriculation et le numéro de TVA de ton entreprise sont en pied de page. Le cadre Livraison s’affiche si l’adresse est distincte. Le SIREN du client professionnel figure sur les factures et les avoirs. L’espacement se resserre si cela évite une page de plus.
+- **Ton entreprise et ton client.** Ton nom commercial se règle dans **Paramètres → Identité de l’entreprise** et s’affiche en haut du document. Si le client choisi a le même SIREN que ton entreprise, le brouillon le signale et l’émission est refusée.
 - Dans **Paramètres → Apparence des documents · Cartes**, règle les deux couleurs et importe, remplace ou masque le logo. La mise en page conserve le contraste des textes sur les aplats. Les documents existants et les nouveaux reprennent ces réglages. Le bouton « Original émis » télécharge les octets conservés à l’émission, lorsqu’un original existe.
 - Active la signature ou le paiement dans ces paramètres, puis saisis le **lien HTTPS individuel** fourni par ton prestataire dans le brouillon. Le QR code et le lien sont facultatifs. CapFacture enregistre les paiements et les décisions selon le flux habituel.
 - **Vue destinataire** ouvre le document seul. Le bouton **Télécharger la vue HTML** fournit le même document sous forme de fichier à transmettre. Les polices sont intégrées et la page s’ouvre localement.

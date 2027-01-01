@@ -314,6 +314,7 @@ dd { margin:0; font-size:12.5px; font-variant-numeric:tabular-nums; color:var(--
 .info-box { background:var(--tint); border:1px solid var(--line); border-radius:9px; padding:10px 12px; margin-bottom:13px; display:flex; gap:10px; justify-content:space-between; align-items:center; color:var(--link); font-size:12px; }
 .form-section+.info-box,.form-grid+.info-box { margin-top:12px; }
 .info-box strong { white-space:nowrap; }
+.info-box.warning { background:var(--status-pending-bg); color:var(--status-pending-ink); border-color:transparent; font-size:13px; }
 .setup { margin-bottom:14px; }
 .dialog { border:1px solid var(--line); border-radius:16px; color:var(--ink); background:var(--surface); width:min(540px,calc(100vw - 24px)); max-height:calc(100dvh - 26px); padding:0; overflow:auto; box-shadow:0 12px 55px var(--modal-shadow); }
 .dialog.dialog-wide { width:min(835px,calc(100vw - 24px)); }
