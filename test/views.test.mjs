@@ -54,7 +54,8 @@ test('Les écrans principaux affichent des données cohérentes avec le serveur'
     assert.match(visit('suppliers/compare/' + ref.productId), /FIX-IMPORT-DÉMO.*?FIX-LOCAL-DÉMO/s);
     assert.match(main.innerHTML, /2,70/);
     assert.match(visit('catalog/' + ref.productId), /Combien tu l’achètes \?/);
-    assert.match(main.innerHTML, /Combien coûte la livraison jusqu’en Guadeloupe \?/);
+    assert.match(main.innerHTML, /Que paies-tu en plus jusqu’en Guadeloupe \?/);
+    assert.match(main.innerHTML, /GP-orderShipping.*GP-orderFee.*GP-orderFeeMode/s);
     assert.match(main.innerHTML, /Combien tu le vends \?/);
     assert.match(main.innerHTML, /Prix dans tes devis et factures/);
     assert.match(main.innerHTML, /Dernier calcul enregistré/);

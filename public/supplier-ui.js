@@ -1,6 +1,6 @@
 import { $, $$, esc, field, selectField, button, icon, link, empty, avatar, date, tagged } from './ui.js';
 import { countryName } from './country.mjs';
-import { currencies, deliveryModes, incoterms, taxFields, feeFields, calculatePurchase, normalizeCosts } from './purchase-cost.mjs';
+import { currencies, deliveryModes, incoterms, taxFields, feeFields, calculatePurchase, normalizeCosts, orderTotal } from './purchase-cost.mjs';
 
 const routes = Object.fromEntries(deliveryModes);
 const infoRows = rows => rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('');
@@ -9,6 +9,37 @@ const inputAttrs = 'inputmode="decimal" autocomplete="off"';
 const integerAttrs = 'inputmode="numeric" pattern="[0-9]+" autocomplete="off"';
 const metricField = (label, name, value, attrs = '') => field(label, name, value, 'text', inputAttrs + ' ' + attrs);
 const attr = (key, value) => key + '="' + esc(value) + '"';
+const comma = value => String(value ?? '').replace('.',',');
+
+// Livraison et frais payés avec la commande : mêmes cases dans la fiche produit, le calcul du prix et l’offre.
+export const orderFields = (prefix, data = {}) =>
+  metricField('Livraison Alibaba ou fournisseur',prefix + 'orderShipping',comma(data.orderShipping)) +
+  `<div class="tax-entry order-fee">${metricField('Frais de paiement Alibaba ou banque',prefix + 'orderFee',comma(data.orderFee))}
+    <select name="${prefix}orderFeeMode" aria-label="Unité des frais de paiement">
+      <option value="amount">€</option><option value="percent" ${data.orderFeeMode === 'percent' ? 'selected' : ''}>%</option></select></div>`;
+
+export function refreshOrder(form, prefix) {
+  const input = key => form.elements[prefix + key];
+  const currency = input('currency').value;
+  $('span',input('orderShipping').closest('label')).textContent = 'Livraison Alibaba ou fournisseur (' + (currency === 'EUR' ? '€' : currency) + ')';
+  input('orderFeeMode').options[0].textContent = currency === 'EUR' ? '€' : currency;
+}
+
+export const orderInputs = (form, prefix) => Object.fromEntries(['currency','quantity','unitPrice','exchangeRate','orderShipping','orderFee','orderFeeMode']
+  .map(key => [key,form.elements[prefix + key].value]));
+
+// Renvoie null tant que le prix ou la quantité manque.
+export function orderEstimate(input) {
+  if (!input.unitPrice.trim() || !input.quantity.trim()) return null;
+  const order = orderTotal(input);
+  return { unit:order.unit.formatEuro(), total:order.currency === 'EUR' ? order.euros.formatEuro() :
+    order.total.format() + ' ' + order.currency + ', soit ' + order.euros.formatEuro() };
+}
+
+export const offerText = ref => [comma(ref.unitPrice) + ' ' + ref.currency + ' la pièce, par ' + ref.quantity,
+  ref.orderShipping && 'livraison ' + comma(ref.orderShipping) + ' ' + ref.currency,
+  ref.orderFee && 'frais de paiement ' + comma(ref.orderFee) + ' ' + (ref.orderFeeMode === 'percent' ? '%' : ref.currency)].filter(Boolean).join(' · ');
+
 const renderCost = (data, calculation) => {
   const format = value => value.formatEuro();
   const lines = [
@@ -23,6 +54,7 @@ const renderCost = (data, calculation) => {
       return [label + detail, (input?.value ? format(row.amount) : 'Non renseigné') +
         (key === 'vat' && data.vatRecoverable ? ' · exclue' : '')];
     }),
+    ...(data.orderFee ? [['Frais de paiement', format(calculation.orderFee)]] : []),
     ...feeFields.filter(([key]) => data.fees?.[key]).map(([key,label]) => [label, String(data.fees[key]).replace('.', ',') + ' €']),
     ['Total des autres frais', format(calculation.fees)]
   ];
@@ -152,8 +184,8 @@ export function referenceForm(ctx, supplierId, id, presetProduct = '') {
       selectField('Devise','currency',currencies,ref.currency || supplier.currency) +
       metricField('Taux de change · euros pour 1 unité','exchangeRate',ref.exchangeRate) +
       field('Quantité commandée','quantity',ref.quantity,'text',integerAttrs + ' required') +
-      field('Date du prix','priceDate',ref.priceDate || ctx.state.today,'date','required')) +
-    section('Livraison', metricField('Coût total de livraison (€)','shipping',ref.shipping) +
+      field('Date du prix','priceDate',ref.priceDate || ctx.state.today,'date','required') + orderFields('',ref)) +
+    section('Livraison', metricField('Transport payé à part (€)','shipping',ref.shipping) +
       selectField('Mode de livraison','transport',deliveryModes,ref.transport,'','Sélectionner un mode') +
       field('Délai de livraison (jours)','delay',ref.delay,'number','min="0" max="3650" step="1"') +
       selectField('Incoterm','incoterm',incoterms.map(item => [item,item]),ref.incoterm,'','Non renseigné')) +
@@ -162,7 +194,8 @@ export function referenceForm(ctx, supplierId, id, presetProduct = '') {
         'La base de TVA comprend l’achat, la livraison et les droits de douane.'} Tu peux ajuster la base de chaque taxe.</p>
       ${taxRows}<label class="inline-check"><input type="checkbox" name="vatRecoverable" ${ref.vatRecoverable ? 'checked' : ''}>
       TVA récupérable</label></section>` +
-    section('Autres frais en euros', feeFields.map(([key,label]) => metricField(label,'fee-' + key,ref.fees?.[key])).join('')) +
+    section('Autres frais en euros', feeFields.filter(([key]) => key !== 'paymentFee' || ref.fees?.paymentFee)
+      .map(([key,label]) => metricField(label,'fee-' + key,ref.fees?.[key])).join('')) +
     `<section class="form-section purchase-preview"><h3>Détail du prix de revient</h3><div data-purchase-preview aria-live="polite"></div></section>`;
   const form = ctx.formDialog(ref.id ? 'Modifier la référence d’achat' : 'Nouvelle référence d’achat', body,
     'Enregistrer la référence', form => {
@@ -183,6 +216,7 @@ export function referenceForm(ctx, supplierId, id, presetProduct = '') {
     rate.readOnly = currency === 'EUR';
     rate.required = !rate.readOnly;
     if (rate.readOnly) rate.value = '1';
+    refreshOrder(form,'');
     for (const row of $$('[data-tax]', form)) {
       const key = row.dataset.tax;
       const base = form.elements[key + '-base'];

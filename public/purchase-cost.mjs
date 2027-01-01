@@ -40,6 +40,7 @@ class Decimal {
     const value = ceiling ? this.ceil(places) : this.rounded(places);
     return fixedDigits(value, places, false);
   }
+  format(places = 2) { return fixedDigits(this.rounded(places), places, true); }
   formatEuro(places = 2, ceiling = false) {
     return fixedDigits(ceiling ? this.ceil(places) : this.rounded(places), places, true) + ' €';
   }
@@ -112,8 +113,30 @@ function purchaseInputs(input) {
     quantity: decimalInput(input.quantity, 'La quantité commandée', { integer:true, positive:true }),
     unitPrice: decimalInput(input.unitPrice, 'Le prix d’achat unitaire', { required:true }),
     exchangeRate: currency === 'EUR' ? '1' : decimalInput(input.exchangeRate, 'Le taux de change', { positive:true }),
+    // Livraison et frais de paiement réglés avec la commande, donc dans sa devise (sur Alibaba, par exemple).
+    orderShipping: decimalInput(input.orderShipping, 'La livraison de la commande'),
+    orderFee: decimalInput(input.orderFee, 'Les frais de paiement'),
+    orderFeeMode: choice(input.orderFeeMode || 'amount', ['amount','percent'], 'Mode des frais de paiement'),
     fees: Object.fromEntries(feeFields.map(([key,label]) => [key, decimalInput(input.fees?.[key],label)]))
   };
+}
+
+// Un pourcentage s’applique au montant payé, articles et livraison de la commande.
+function orderCosts(costs) {
+  const rate = exact(costs.exchangeRate);
+  const goods = exact(costs.unitPrice).times(exact(costs.quantity));
+  const shipping = exact(costs.orderShipping);
+  const fee = costs.orderFeeMode === 'percent' ?
+    goods.plus(shipping).times(exact(costs.orderFee)).dividedBy(hundred) : exact(costs.orderFee);
+  return { total:goods.plus(shipping).plus(fee),
+    purchase:goods.times(rate), shipping:shipping.times(rate), fee:fee.times(rate) };
+}
+
+export function orderTotal(input) {
+  const costs = purchaseInputs(input);
+  const order = orderCosts(costs);
+  const euros = order.purchase.plus(order.shipping).plus(order.fee);
+  return { currency:costs.currency, total:order.total, euros, unit:euros.dividedBy(exact(costs.quantity)) };
 }
 
 export function normalizeCosts(input) {
@@ -141,8 +164,9 @@ function taxLine(spec, base) {
 
 function landed(costs, specs) {
   const quantity = exact(costs.quantity);
-  const purchase = exact(costs.unitPrice).times(quantity).times(exact(costs.exchangeRate));
-  const shipping = exact(costs.transport).plus(exact(costs.insurance));
+  const order = orderCosts(costs);
+  const purchase = order.purchase;
+  const shipping = exact(costs.transport).plus(exact(costs.insurance)).plus(order.shipping);
   const local = exact(costs.local);
   const extra = exact(costs.extraTax);
   const importTotal = exact(costs.importTotal);
@@ -155,7 +179,7 @@ function landed(costs, specs) {
   const vat = taxLine(specs.vat,specs.vat.legacyBase ? defaultBase : vatBase);
   const taxes = { customs, octroi, regional, vat };
   const missing = taxFields.filter(([key]) => taxes[key].amount === null).map(([key]) => key);
-  const fees = Object.values(costs.fees).reduce((sum,fee) => sum.plus(exact(fee)),zero);
+  const fees = Object.values(costs.fees).reduce((sum,fee) => sum.plus(exact(fee)),order.fee);
   const includedVat = costs.vatRecoverable ? zero : vat.amount;
   const parts = [defaultBase,local,fees,extra,importTotal,customs.amount,octroi.amount,regional.amount,includedVat];
   const knownTotal = parts.filter(amount => amount !== null).reduce((sum,amount) => sum.plus(amount),zero);
@@ -165,7 +189,7 @@ function landed(costs, specs) {
   const regionalWarning = regional.mode === 'rate' ? regionalAboveThreshold(regional.value) :
     regionalAmount?.compare(exact('2.5')) > 0;
   return {
-    quantity, purchase, shipping, local, extra, importTotal, defaultBase, vatBase:vat.base, taxes, fees, includedVat, knownTotal, complete, missing,
+    quantity, purchase, shipping, orderFee:order.fee, local, extra, importTotal, defaultBase, vatBase:vat.base, taxes, fees, includedVat, knownTotal, complete, missing,
     realCustomsValue:!!costs.actualCustomsValue, realVatBase:!!costs.actualVatBase,
     regionalWarning, knownUnit:knownTotal.dividedBy(quantity), total:complete ? knownTotal : null, unit:complete ? knownTotal.dividedBy(quantity) : null
   };
