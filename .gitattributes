@@ -1,3 +1,4 @@
-* text=auto
+# LF partout : la signature CSP du script des documents dépend du contenu exact.
+* text=auto eol=lf
 *.cmd text eol=crlf
 *.woff2 binary
