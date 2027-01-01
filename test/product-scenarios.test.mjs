@@ -232,3 +232,105 @@ test('La migration v2 rend les références internes uniques et conserve les mon
     assert.equal(next.db.prepare('PRAGMA user_version').get().user_version,2);
   } finally { next.db.close(); }
 });
+
+test('Le total payé au transitaire remplace les taux, sans deviner la TVA en franchise', () => {
+  const totals = { ...normal,taxMode:'total',taxTotal:'162' };
+  const recovered = calc({GP:totals},'recover',[]).GP.costs;
+  assert.equal(recovered.complete,true);
+  check(recovered.total,'1462.00'); // Même coût qu’au test 1, où les taxes valent 48 + 84 + 30 €.
+  check(recovered.unit,'14.62');
+  const unknown = calc({GP:{ ...totals,taxTotal:'' }},'recover',[]).GP.costs;
+  assert.equal(unknown.complete,false);
+  check(unknown.knownUnit,'13.00');
+  const exempt = calc({GP:totals},'franchise',[]).GP.costs;
+  assert.equal(exempt.complete,false);
+  assert.deepEqual(exempt.missing,['vat']);
+  check(calc({GP:{ ...totals,importVat:'110.33' }},'franchise',[]).GP.costs.total,'1572.33');
+  const local = calc({GP:{ ...totals,departure:'GP' }},'recover',[]).GP.costs;
+  check(local.total,'1300.00'); // Sans importation, le total du transitaire ne s’applique pas.
+});
+
+const sheet = { name:'Lampe de test', type:'goods', unit:'u', price:0, cost:0, rate:850 };
+const offer = { reference:'SL-1', listing:'https://example.com/sl-1', unitPrice:'10', currency:'USD', exchangeRate:'0,90', quantity:'100' };
+const readState = async request => (await request('state')).json();
+
+test('La fiche produit crée le fournisseur et son offre en une seule fois', async t => {
+  const request = await fixture(t);
+  const created = await request('catalog','POST',{ ...sheet,purchase:{ ...offer,supplier:{name:'Fournisseur test',country:'CN'} } });
+  assert.equal(created.status,201);
+  const product = await created.json();
+  let state = await readState(request);
+  assert.equal(product.internalRef,'ART-0001');
+  assert.equal(state.suppliers.length,1);
+  assert.equal(state.suppliers[0].currency,'USD');
+  const [ref] = state.purchaseRefs;
+  assert.equal(product.defaultPurchaseId,ref.id);
+  assert.deepEqual([ref.reference,ref.listing,ref.unitPrice,ref.exchangeRate,ref.productId,ref.supplierId],
+    ['SL-1','https://example.com/sl-1','10','0.9',product.id,state.suppliers[0].id]);
+
+  // Modifier le prix d’achat garde les autres informations de l’offre.
+  assert.equal((await request('purchaseRefs/' + ref.id,'PUT',{ ...ref,delay:'12',shipping:'35',fees:{other:'5'} })).status,200);
+  const changed = await request('catalog/' + product.id,'PUT',{ ...product,purchase:{ ...offer,id:ref.id,unitPrice:'11,5' } });
+  assert.equal(changed.status,200);
+  state = await readState(request);
+  assert.equal(state.purchaseRefs.length,1);
+  assert.equal(state.purchaseRefs[0].unitPrice,'11.5');
+  assert.equal(state.purchaseRefs[0].shipping,'35');
+  assert.equal(String(state.purchaseRefs[0].delay),'12');
+
+  // Un fournisseur existant se choisit dans la liste, et « aucun » retire le lien sans effacer l’offre.
+  const second = await (await request('catalog','POST',{ ...sheet,purchase:{ ...offer,supplierId:state.suppliers[0].id } })).json();
+  assert.equal(second.internalRef,'ART-0002');
+  const cleared = await (await request('catalog/' + second.id,'PUT',{ ...second,purchase:null })).json();
+  assert.equal(cleared.defaultPurchaseId,'');
+  state = await readState(request);
+  assert.equal(state.suppliers.length,1);
+  assert.equal(state.purchaseRefs.length,2);
+});
+
+test('Une offre refusée n’enregistre ni le produit ni le fournisseur', async t => {
+  const request = await fixture(t);
+  const supplier = {name:'Fournisseur test',country:'CN'};
+  for (const invalid of [{unitPrice:''},{quantity:'0'},{reference:''},{supplier:{name:'',country:'CN'}}]) {
+    const refused = await request('catalog','POST',{ ...sheet,purchase:{ ...offer,supplier,...invalid } });
+    assert.equal(refused.status,400);
+  }
+  let state = await readState(request);
+  assert.deepEqual([state.catalog.length,state.suppliers.length,state.purchaseRefs.length],[0,0,0]);
+  assert.equal((await request('catalog','POST',{ ...sheet,purchase:{ ...offer,supplier } })).status,201);
+  const twin = await request('catalog','POST',{ ...sheet,purchase:{ ...offer,supplier:{ ...supplier,name:'fournisseur TEST' } } });
+  assert.equal(twin.status,409);
+  assert.match((await twin.json()).error,/existe déjà/);
+  state = await readState(request);
+  assert.deepEqual([state.catalog.length,state.suppliers.length],[1,1]);
+  const other = await (await request('catalog','POST',sheet)).json();
+  const stolen = await request('catalog/' + other.id,'PUT',{ ...other,purchase:{ ...offer,id:state.purchaseRefs[0].id } });
+  assert.equal(stolen.status,400);
+});
+
+test('« Utiliser ce prix » met à jour la fiche, seulement avec un coût complet', async t => {
+  const request = await fixture(t);
+  const product = await (await request('catalog','POST',productFields)).json();
+  const path = 'catalog/' + product.id + '/calculations';
+  const apply = {market:'GP',channel:'b2c'};
+  const input = {day,regime:'recover',markets:{GP:{ ...normal,sales:{b2c:{price:'32.55'}} }}};
+  const incomplete = await request(path,'POST',{ ...input,apply });
+  assert.equal(incomplete.status,400);
+  let state = await readState(request);
+  assert.equal(state.calculationHistory.length,0);
+  assert.equal(state.catalog[0].price,3000);
+  await request('taxRates','POST',rules[0]);
+  const noPrice = await request(path,'POST',{ ...input,apply:{market:'GP',channel:'b2b'} });
+  assert.equal(noPrice.status,400);
+  const requestId = 'f0a5a1f2-3d8b-4f7e-9a51-0c9d0a6f1b11';
+  await request('catalog/' + product.id,'PUT',{ ...product,price:100,cost:1 });
+  assert.equal((await request(path,'POST',{ ...input,requestId })).status,201);
+  assert.equal((await readState(request)).catalog[0].price,100);
+  // Même demande, puis même calcul : le prix est repris sans doublon dans l’historique.
+  for (const id of [requestId,undefined]) {
+    assert.equal((await request(path,'POST',{ ...input,requestId:id,apply })).status,201);
+    state = await readState(request);
+    assert.deepEqual([state.catalog[0].price,state.catalog[0].cost,state.catalog[0].rate],[3000,1462,850]);
+    assert.equal(state.calculationHistory.length,1);
+  }
+});

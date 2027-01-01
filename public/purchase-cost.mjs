@@ -145,6 +145,7 @@ function landed(costs, specs) {
   const shipping = exact(costs.transport).plus(exact(costs.insurance));
   const local = exact(costs.local);
   const extra = exact(costs.extraTax);
+  const importTotal = exact(costs.importTotal);
   const defaultBase = costs.actualCustomsValue ? exact(costs.actualCustomsValue) : purchase.plus(shipping);
   const customs = taxLine(specs.customs,defaultBase);
   const octroi = taxLine(specs.octroi,defaultBase);
@@ -156,7 +157,7 @@ function landed(costs, specs) {
   const missing = taxFields.filter(([key]) => taxes[key].amount === null).map(([key]) => key);
   const fees = Object.values(costs.fees).reduce((sum,fee) => sum.plus(exact(fee)),zero);
   const includedVat = costs.vatRecoverable ? zero : vat.amount;
-  const parts = [defaultBase,local,fees,extra,customs.amount,octroi.amount,regional.amount,includedVat];
+  const parts = [defaultBase,local,fees,extra,importTotal,customs.amount,octroi.amount,regional.amount,includedVat];
   const knownTotal = parts.filter(amount => amount !== null).reduce((sum,amount) => sum.plus(amount),zero);
   const complete = missing.length === 0;
   const regionalAmount = regional.mode === 'real' && defaultBase.compare(zero) > 0
@@ -164,9 +165,9 @@ function landed(costs, specs) {
   const regionalWarning = regional.mode === 'rate' ? regionalAboveThreshold(regional.value) :
     regionalAmount?.compare(exact('2.5')) > 0;
   return {
-    quantity, purchase, shipping, local, extra, defaultBase, vatBase:vat.base, taxes, fees, includedVat, knownTotal, complete, missing,
+    quantity, purchase, shipping, local, extra, importTotal, defaultBase, vatBase:vat.base, taxes, fees, includedVat, knownTotal, complete, missing,
     realCustomsValue:!!costs.actualCustomsValue, realVatBase:!!costs.actualVatBase,
-    regionalWarning, total:complete ? knownTotal : null, unit:complete ? knownTotal.dividedBy(quantity) : null
+    regionalWarning, knownUnit:knownTotal.dividedBy(quantity), total:complete ? knownTotal : null, unit:complete ? knownTotal.dividedBy(quantity) : null
   };
 }
 
@@ -185,7 +186,7 @@ export function calculatePurchase(input) {
 
 const eu = new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE'.split(' '));
 const unionOverseas = new Set(['GP','MQ','GF','RE','YT','MF']);
-const fromUnion = code => eu.has(code) || unionOverseas.has(code);
+export const fromUnion = code => eu.has(code) || unionOverseas.has(code);
 
 export function routeTaxes(departure, arrival, unionCleared) {
   const domestic = departure === arrival;
@@ -227,12 +228,15 @@ export function normalizeMarket(input, market, profile) {
   const departure = input.departure || profile.dispatch || '';
   if (!countries.some(([code]) => code === departure)) throw new Error('Choisis le pays d’expédition.');
   const stock = market === 'FR' ? choice(input.stock || 'local',['local','gp'],'Stock de départ') : 'local';
+  const taxMode = choice(input.taxMode || 'rates',['rates','total'],'Saisie des taxes');
   return {
     ...purchaseInputs(input), departure, unionCleared:input.unionCleared === true,
     transport:decimalInput(input.transport,'Transport international'),
     insurance:decimalInput(input.insurance,'Assurance'),
     local:decimalInput(input.local,'Livraison locale'),
     extraTax:decimalInput(input.extraTax,'Autres taxes'),
+    taxMode, taxTotal:taxMode === 'total' ? decimalInput(input.taxTotal,'Le total des taxes') : '',
+    importVat:taxMode === 'total' ? decimalInput(input.importVat,'La TVA payée à l’import') : '',
     actualCustomsValue:decimalInput(input.actualCustomsValue,'Valeur en douane réelle'),
     actualVatBase:decimalInput(input.actualVatBase,'Base TVA réelle'),
     taxes:Object.fromEntries(taxFields.map(([key,label]) => {
@@ -259,6 +263,17 @@ function tariffSpec(tax, data, profile, market, day, fiscal, tariffs, rules) {
   if (!rules[tax]) return {mode:'off',value:'',source:'Hors trajet'};
   if (nominal === undefined || nominal === '') return {mode:'missing',value:'',source:''};
   return {mode:'rate',value:nominal,source:row ? row.source : 'Paramètres TVA', rateFrom:row?.from || ''};
+}
+
+// Le transitaire facture parfois un seul total. Les taxes ne sont alors plus calculées une par une.
+function totalSpecs(data, regime) {
+  const included = { mode:'off', value:'', source:'Comprise dans le total du transitaire' };
+  const missing = requestedMode => ({ mode:'missing', value:'', source:'', requestedMode });
+  return {
+    customs:data.taxTotal === '' ? missing('total') : included, octroi:included, regional:included,
+    vat:regime === 'recover' ? { mode:'off', value:'', source:'Récupérable, non comptée dans le coût' } :
+      data.importVat === '' ? missing('real') : { mode:'real', value:data.importVat, source:'Montant réel' }
+  };
 }
 
 function salesAt(ht, cost, fees, commission, t, quantity) {
@@ -331,9 +346,12 @@ export function simulateProduct(profile, input, fiscal, tariffs, { tolerant = fa
     try {
       const data = normalizeMarket(input.markets[market],market,profile);
       const rules = routeTaxes(data.departure,market,data.unionCleared);
-      const specs = Object.fromEntries(taxFields.map(([key]) => [key,tariffSpec(key,data,profile,market,day,fiscal,tariffs,rules)]));
+      const useTotal = data.taxMode === 'total' && (rules.customs || rules.octroi || rules.regional);
+      const specs = useTotal ? totalSpecs(data,regime) :
+        Object.fromEntries(taxFields.map(([key]) => [key,tariffSpec(key,data,profile,market,day,fiscal,tariffs,rules)]));
       models[market] = data;
-      results[market] = { costs:landed({ ...data, vatRecoverable:regime === 'recover' },specs), sales:{} };
+      results[market] = { costs:landed({ ...data, importTotal:useTotal ? data.taxTotal : '',
+        vatRecoverable:regime === 'recover' },specs), sales:{} };
     } catch (error) {
       if (!tolerant) throw error;
       results[market] = {error:error.message};

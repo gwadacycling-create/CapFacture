@@ -43,7 +43,7 @@ test('Les couleurs validées sont communes aux espaces et restent après redéma
       assert.deepEqual(state.appearance,{theme:dark,showBanner:false});
     }
     const updates = await (await fetch(second.base+'live/updates')).json();
-    assert.equal(updates.version,'1.4.0');
+    assert.equal(updates.version,require('../package.json').version);
   } finally { await second.close(); }
 });
 
@@ -131,6 +131,6 @@ test('Hors ligne, la version locale reste active et la dernière tentative est a
   assert.ok(status.lastChecked);
   assert.equal(status.checkStatus,'indisponible');
   assert.equal(status.available,null);
-  assert.equal(status.version,'1.4.0');
+  assert.equal(status.version,require('../package.json').version);
   assert.equal(readJson(join(root,'version-active.json')).current,'1.4.0');
 });

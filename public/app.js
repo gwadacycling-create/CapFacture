@@ -695,6 +695,11 @@ const actions = {
   },
   'new-record': element => recordForm(context(),element.dataset.kind),
   'edit-record': element => recordForm(context(),element.dataset.kind,element.dataset.id),
+  'choose-supplier': element => {
+    const choice = recordForm(context(),'catalog',element.dataset.id).elements['buy-choice'];
+    choice.scrollIntoView({block:'center'});
+    choice.focus();
+  },
   'new-purchase-order': element => purchaseOrderForm(context(), element.dataset.supplier, element.dataset.id),
   'issue-purchase-order': element => {
     const order = byId(state.purchaseOrders, element.dataset.id);
@@ -721,7 +726,7 @@ const actions = {
       ref.id,byId(suppliers,ref.supplierId).name + ' · ' + ref.reference
     ]),'','','Créer une nouvelle offre') +
       selectField('Fournisseur pour une nouvelle offre','supplier',suppliers.map(item => [item.id,item.name]),suppliers[0].id);
-    formDialog('Lier une offre fournisseur','<div class="form-grid">' + content + '</div>','Continuer',form => {
+    formDialog('Ajouter une offre fournisseur','<div class="form-grid">' + content + '</div>','Continuer',form => {
       const chosen = byId(available,form.elements.offer.value);
       return referenceForm(context(),chosen?.supplierId || form.elements.supplier.value,chosen?.id,productId);
     });
