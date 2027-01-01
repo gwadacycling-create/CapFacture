@@ -51,59 +51,79 @@ async function app(t, pdfRenderer) {
   return { get, bytes, html, raw, send, today, settings, payload };
 }
 
-test('Cartes partage le gabarit et conserve les PDF d’origine après réglage et paiement', async t => {
-  const captured = [];
-  const fixture = await app(t, html => {
-    captured.push(html);
-    return Buffer.from('PDF de vérification ' + captured.length);
-  });
-  const { get, html, bytes, send, today, settings, payload } = fixture;
+test('Cartes recolore tous les documents tout en conservant les données émises et le PDF original', async t => {
+  const { get, html, bytes, send, today, settings, payload } = await app(t, markup => Buffer.from(markup));
+  const signature = 'https://signature.example.test/devis';
+  const payment = 'https://paiement.example.test/facture';
+  const documents = [];
+  const issue = async (data, resource = 'documents') => {
+    const draft = await send(resource, 'POST', data);
+    const path = resource + '/' + draft.id;
+    const doc = await send(path + '/issue', 'POST');
+    const original = await bytes('live/' + path + '/original');
+    documents.push({ path, doc, original });
+    assert.match(original.toString(), /--primary:#fafafa/);
+    return doc;
+  };
+  const draft = await send('documents', 'POST', { ...payload, kind:'quote' });
+  assert.match(await html('live/documents/' + draft.id + '/view'), /--primary:#fafafa/);
+  const quote = await issue({ ...payload, kind:'quote', actionUrl:signature });
+  const contract = await issue({ ...payload, kind:'quote' });
+  await send('documents/' + contract.id + '/decision','POST',{ state:'accepted', date:today, reference:'Accord test' });
+  await issue({ ...payload, kind:'deposit', sourceId:contract.id, percentage:3000 });
+  await issue({ ...payload, kind:'progress', sourceId:contract.id, percentage:6000 });
+  const final = await issue({ ...payload, kind:'final', sourceId:contract.id });
+  await issue({ ...payload, kind:'credit', sourceId:final.id, percentage:1000 });
+  const invoice = await issue({ ...payload, kind:'invoice', actionUrl:payment });
+  const supplier = await send('suppliers','POST',{ name:'Atelier du fournisseur', country:'GP', currency:'EUR' });
+  await issue({ supplierId:supplier.id, title:'Commande test', currency:'EUR', vat:true,
+    lines:[{ name:'Bidons', qty:2000, price:1000, rate:850 }] }, 'purchaseOrders');
+  const before = await (await get('live/state')).json();
+  for (const entry of documents) entry.baseline = await html('live/' + entry.path + '/view');
+  const testLogo = 'data:image/jpeg;base64,/9j/2Q==';
+  await send('settings','PUT',{ ...settings, name:'Nom changé après émission', documentColor:'#332211',
+    documentAccent:'#fffbf6', documentLogoSize:'large', logo:testLogo, documentPayment:false, documentSignature:false });
+  assert.match(await html('live/documents/' + draft.id + '/view'), /--primary:#332211;--accent:#fffbf6/);
 
-  const demo = await (await get('demo/state')).json();
-  const legacy = demo.docs.find(doc => doc.number);
-  const before = await bytes('demo/documents/' + legacy.id + '/pdf');
-  assert.match(before.toString('latin1'), /^%PDF-1\.4/);
-
-  const quote = await send('documents', 'POST', {
-    ...payload, kind: 'quote', actionUrl: 'https://signature.example.test/quote-2027-01'
-  });
-  const quotePath = 'documents/' + quote.id;
-  const quotePreview = await html('live/' + quotePath + '/view');
-  assert.match(quotePreview, /signature\.example\.test\/quote-2027-01/);
-  assert.match(quotePreview, /data:image\/svg\+xml;base64/);
-  assert.match(quotePreview, /--on-primary:#000000;--on-accent:#ffffff/);
-  assert.doesNotMatch(quotePreview, /Exemple, données fictives/);
-  await send(quotePath + '/issue', 'POST');
-  assert.match(captured[0], /DEV-\d{4}-00001/);
-  assert.deepEqual(await bytes('live/' + quotePath + '/html'), Buffer.from(captured[0]));
-
-  await send(quotePath + '/decision', 'POST', { state: 'accepted', date: today, reference: 'Accord test' });
-  assert.doesNotMatch(await html('live/' + quotePath + '/view'), /data:image\/svg\+xml;base64/);
-
-  const invoice = await send('documents', 'POST', {
-    ...payload, kind: 'final', sourceId: quote.id, actionUrl: 'https://paiement.example.test/facture-2027-01'
-  });
+  const after = await (await get('live/state')).json();
+  assert.deepEqual(after.docs,before.docs);
+  assert.deepEqual(after.purchaseOrders,before.purchaseOrders);
+  assert.equal(documents.length,8);
+  const presentation = markup => markup.toString()
+    .replace(/<body[^>]*>/,'<body>')
+    .replace(/<(?:img|span) class="(?:logo|initials)"[^>]*>(?:[^<]*<\/span>)?/g,'');
+  for (const { path, doc, original, baseline } of documents) {
+    const url = 'live/' + path;
+    for (const view of ['view','html','pdf']) {
+      const current = await bytes(url + '/' + view);
+      const markup = current.toString();
+      assert.match(markup,/--primary:#332211;--accent:#fffbf6/);
+      assert.match(markup,/--logo-width:29mm/);
+      assert.ok(markup.includes(testLogo));
+      assert.ok(markup.includes(doc.number));
+      const beforeStyle = presentation(baseline);
+      assert.ok(presentation(current) === beforeStyle, 'Le contenu a changé pour ' + doc.kind + ' (' + view + ')');
+      assert.doesNotMatch(markup,/Nom changé après émission/);
+    }
+    assert.deepEqual(await bytes(url + '/original'),original);
+  }
+  assert.ok((await html('live/documents/' + quote.id + '/view')).includes(signature));
   const invoicePath = 'documents/' + invoice.id;
-  const issued = await send(invoicePath + '/issue', 'POST');
-  const original = await bytes('live/' + invoicePath + '/pdf');
-  assert.match(captured[1], /paiement\.example\.test\/facture-2027-01/);
-  assert.match(captured[1], /8,5 %/);
-  assert.match(captured[1], /Total TTC/);
-
-  await send('settings', 'PUT', { ...settings, documentColor: '#332211', documentPayment: false });
-  assert.doesNotMatch(await html('live/' + invoicePath + '/view'), /paiement\.example\.test/);
-  await send('settings', 'PUT', { ...settings, documentColor: '#332211' });
-  await send(invoicePath + '/payment', 'POST', {
-    date: today, direction: 'receipt', amount: issued.totals.gross, method: 'Carte', reference: 'Règlement test'
+  assert.ok((await html('live/' + invoicePath + '/view')).includes(payment));
+  const original = await bytes('live/' + invoicePath + '/original');
+  await send(invoicePath + '/payment','POST',{
+    date:today, direction:'receipt', amount:invoice.totals.gross, method:'Carte'
   });
-  const paid = await html('live/' + invoicePath + '/view');
-  assert.match(paid, /Payée/);
-  assert.match(paid, /Réglée le \d\d\/\d\d\/\d{4}/);
-  assert.doesNotMatch(paid, /paiement\.example\.test|data:image\/svg\+xml;base64|--primary:#332211/);
-  assert.deepEqual(await bytes('live/' + invoicePath + '/pdf'), original);
-  await bytes('live/' + invoicePath + '/pdf?copie=reglement');
-  assert.match(captured.at(-1), /Réglée le/);
-  assert.deepEqual(await bytes('demo/documents/' + legacy.id + '/pdf'), before);
+  const paid = await html('live/' + invoicePath + '/pdf?copie=reglement');
+  assert.match(paid,/--primary:#332211/);
+  assert.match(paid,/Réglée le/);
+  assert.ok(!paid.includes(payment));
+  assert.deepEqual(await bytes('live/' + invoicePath + '/original'),original);
+
+  const historic = (await (await get('demo/state')).json()).docs.find(doc => doc.number && !doc.hasOriginal);
+  const demo = 'demo/documents/' + historic.id;
+  assert.match(await html(demo + '/pdf'), /Démonstration/);
+  assert.equal((await get(demo + '/original')).status,404);
 });
 
 test('Le compteur survit à un échec PDF et la série des bons de commande est distincte', async t => {
@@ -135,11 +155,15 @@ test('Le compteur survit à un échec PDF et la série des bons de commande est 
 test('Chromium imprime le gabarit Cartes et les polices embarquées', {
   skip: !process.env.CAPFACTURE_BROWSER
 }, async t => {
-  const { send, bytes, payload } = await app(t, renderPdf);
+  const { send, bytes, settings, payload } = await app(t, renderPdf);
   const draft = await send('documents', 'POST', { ...payload, kind: 'quote' });
   const resource = 'documents/' + draft.id;
   await send(resource + '/issue', 'POST');
+  const original = await bytes('live/' + resource + '/original');
+  await send('settings','PUT',{...settings, documentColor:'#110d22', documentAccent:'#fff4da'});
   const pdf = await bytes('live/' + resource + '/pdf');
+  assert.deepEqual(await bytes('live/' + resource + '/original'), original);
+  assert.notDeepEqual(pdf, original);
   assert.match(pdf.subarray(0, 8).toString('ascii'), /^%PDF-/);
   assert.match(pdf.toString('latin1'), /Figtree/);
 });

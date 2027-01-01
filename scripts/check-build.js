@@ -6,7 +6,7 @@ const { join } = require('node:path');
 
 const root = join(__dirname, '..');
 const files = ['server.js'];
-for (const directory of ['lib','public']) {
+for (const directory of ['lib','public','windows']) {
   for (const file of readdirSync(join(root, directory))) {
     if (/\.(js|mjs)$/.test(file)) files.push(join(directory,file));
   }

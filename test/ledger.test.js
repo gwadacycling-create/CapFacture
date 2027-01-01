@@ -107,7 +107,7 @@ test('Émission franchisée et PDF textuel multi-page', t => {
 
 test('API locale, isolation démo/réel, exports et sauvegarde SQLite restaurable', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'capfacture-server-'));
-  const server = createServer({directory});
+  const server = createServer({directory,pdfRenderer: html => Buffer.from(html)});
   server.listen(0,'127.0.0.1');
   await new Promise(resolve => server.once('listening',resolve));
   t.after(async () => {
@@ -124,7 +124,7 @@ test('API locale, isolation démo/réel, exports et sauvegarde SQLite restaurabl
   const doc = demo.docs.find(item => item.number);
   const pdf = await fetch(url + '/api/demo/documents/' + doc.id + '/pdf');
   assert.equal(pdf.status,200);
-  assert.match(Buffer.from(await pdf.arrayBuffer()).toString('latin1'),/D\\311MONSTRATION/);
+  assert.match(await pdf.text(),/Démonstration/);
   const sales = await fetch(url + '/api/demo/exports/sales');
   assert.match(await sales.text(),/FAC-/);
   const backup = await fetch(url + '/api/demo/backup');

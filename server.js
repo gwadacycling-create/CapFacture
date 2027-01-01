@@ -7,11 +7,12 @@ const { tmpdir } = require('node:os');
 const { Store } = require('./lib/store');
 const { Ledger, InputError, ensure, documentNames, invoiceKinds, branding } = require('./lib/domain');
 const { seed } = require('./lib/demo');
-const { createPdf } = require('./lib/pdf');
+const { readPreferences, savePreferences } = require('./lib/interface-preferences');
 const { renderPdf } = require('./lib/document-pdf');
 const { renderDocument, policy: documentPolicy } = require('./lib/document-template');
 const { orderById, draftOrder, issueOrder } = require('./lib/purchase-order');
 const { createRegistry } = require('./lib/registry');
+const { createUpdates, prepareLegacy, windowsInstallation } = require('./lib/windows-updates');
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -21,7 +22,7 @@ const assets = new Map([
   ['/ui.js', ['ui.js', 'text/javascript; charset=utf-8']],
   ['/icon.svg', ['icon.svg', 'image/svg+xml']]
 ]);
-for (const name of ['contacts.js','supplier-ui.js','country.mjs','purchase-cost.mjs','product-ui.js','product-scenario.js','fiscal-ui.js','images.js','purchase-order-ui.js']) {
+for (const name of ['contacts.js','supplier-ui.js','country.mjs','purchase-cost.mjs','product-ui.js','product-scenario.js','fiscal-ui.js','images.js','purchase-order-ui.js','appearance-ui.js','interface-theme.mjs']) {
   assets.set('/' + name, [name, 'text/javascript; charset=utf-8']);
 }
 
@@ -95,8 +96,11 @@ function csv(ledger, kind, query) {
 }
 
 function documentHtml(ledger, doc, mode) {
-  const settings = ledger.settings();
-  const seller = doc.number ? doc.seller : { ...doc.seller, ...branding(settings) };
+  const current = branding(ledger.settings());
+  const appearance = { documentColor: current.documentColor, documentAccent: current.documentAccent,
+    documentLogoSize: current.documentLogoSize, logo: current.logo };
+  const settings = doc.number ? doc.seller : current;
+  const seller = { ...doc.seller, ...appearance };
   const financials = doc.kind === 'purchase' ? {} : ledger.financials(doc);
   const receipts = financials.status === 'paid' ? ledger.store.payments()
     .filter(payment => payment.invoice === doc.id && payment.amount > 0)
@@ -110,15 +114,15 @@ function documentHtml(ledger, doc, mode) {
 
 function documentResponse(response, ledger, doc, mode, action, query, pdfRenderer) {
   const name = doc.number || 'brouillon';
+  if (action === 'original') {
+    const original = doc.number && ledger.store.archivedPdf(doc.id);
+    ensure(original, 'Le PDF original émis est indisponible.', 404);
+    return download(response, original, name + '-original.pdf', 'application/pdf');
+  }
   if (action === 'pdf') {
     const statusCopy = query.get('copie') === 'reglement';
     if (statusCopy) ensure(ledger.financials(doc).status === 'paid', 'Le document n’est pas payé.', 409);
-    let pdf = !statusCopy && doc.number && ledger.store.archivedPdf(doc.id);
-    if (!pdf) {
-      pdf = !statusCopy && doc.number && doc.kind !== 'purchase'
-        ? createPdf(doc, mode)
-        : pdfRenderer(documentHtml(ledger, doc, mode));
-    }
+    const pdf = pdfRenderer(documentHtml(ledger, doc, mode));
     return download(response, pdf, name + (statusCopy ? '-reglement' : '') + '.pdf', 'application/pdf');
   }
   const html = documentHtml(ledger, doc, mode);
@@ -135,6 +139,17 @@ function documentResponse(response, ledger, doc, mode, action, query, pdfRendere
 function createServer(options = {}) {
   const base = resolve(options.directory || process.env.CAPFACTURE_DATA || join(__dirname, 'donnees'));
   const ledgers = new Map();
+  const installation = windowsInstallation();
+  const updates = options.updates || createUpdates(installation);
+  let restartPending = false;
+  const prepareData = () => { getLedger('live'); getLedger('demo'); };
+  const disconnectData = () => {
+    for (const ledger of ledgers.values()) ledger.store.db.close();
+    ledgers.clear();
+  };
+  if (installation && !options.managedBootstrap) {
+    prepareLegacy(installation, base, prepareData, disconnectData);
+  }
   const pdfRenderer = options.pdfRenderer || renderPdf;
   const searchCompanies = createRegistry({ fetcher: options.registryFetch });
   function getLedger(mode) {
@@ -183,7 +198,22 @@ function createServer(options = {}) {
           return;
         } finally { response.off('close', disconnect); }
       }
+      if (resource === 'updates' && !id && method === 'GET') return json(response, updates.status());
+      if (resource === 'updates' && id === 'restart' && !action && method === 'POST') {
+        ensure(!restartPending && updates.restart(), 'Aucune mise à jour prête à installer.', 409);
+        restartPending = true;
+        response.once('finish', () => server.close());
+        return json(response, { restarting:true }, 202);
+      }
+      if (resource === 'appearance' && !id && method === 'PUT') {
+        return json(response, savePreferences(base, await body(request)));
+      }
       const ledger = getLedger(mode);
+      if (resource === 'appearance' && id === 'documents' && !action && method === 'PUT') {
+        const { documentColor, documentAccent } = await body(request);
+        ensure(typeof documentColor === 'string' && typeof documentAccent === 'string', 'Indique les deux couleurs des documents.');
+        return json(response, ledger.store.transaction(() => ledger.updateSettings({ ...ledger.settings(), documentColor, documentAccent })));
+      }
       if (resource === 'catalog' && id && action === 'photo' && method === 'GET') {
         const { photo } = ledger.requiredRecord('catalog',id,'Produit');
         ensure(photo,'Photo indisponible.',404);
@@ -204,8 +234,8 @@ function createServer(options = {}) {
         const values = await body(request);
         return json(response,ledger.store.transaction(() => ledger.saveFiscalSettings(values)));
       }
-      if (method === 'GET' && resource === 'state' && !id) return json(response, ledger.snapshot());
-      if (method === 'GET' && ['documents','purchaseOrders'].includes(resource) && id && ['pdf','view','html'].includes(action)) {
+      if (method === 'GET' && resource === 'state' && !id) return json(response, { ...ledger.snapshot(), appearance: readPreferences(base) });
+      if (method === 'GET' && ['documents','purchaseOrders'].includes(resource) && id && ['pdf','original','view','html'].includes(action)) {
         const doc = resource === 'documents' ? ledger.document(id) : orderById(ledger, id);
         return documentResponse(response, ledger, doc, mode, action, url.searchParams, pdfRenderer);
       }
@@ -290,8 +320,18 @@ function createServer(options = {}) {
       json(response, { error: userError ? error.message : 'Une erreur locale est survenue.' }, error.status || (userError ? 400 : 500));
     }
   });
+  let updateTimer;
+  const checkUpdates = () => updates.check().catch(error => console.error('Mise à jour :', error.message));
+  server.prepareData = prepareData;
+  server.on('listening', () => {
+    if (!updates.status().enabled) return;
+    checkUpdates();
+    updateTimer = setInterval(checkUpdates, 15 * 60 * 1000);
+    updateTimer.unref();
+  });
   server.on('close', () => {
-    for (const ledger of ledgers.values()) ledger.store.db.close();
+    clearInterval(updateTimer);
+    disconnectData();
   });
   return server;
 }

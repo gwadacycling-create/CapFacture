@@ -86,6 +86,7 @@ export function purchaseOrderPage(order, heading, base) {
       <iframe class="document-preview" title="Aperçu du bon de commande" src="${resource}/view"></iframe>
       <aside class="card side-card"><h2>Actions</h2>
         <a class="btn" href="${resource}/pdf">${icon('download',17)} Télécharger le PDF</a>
+        ${order.hasOriginal ? `<a class="btn" href="${resource}/original">${icon('download',17)} Original émis</a>` : ''}
         <a class="btn" href="${resource}/view" target="_blank" rel="noopener">${icon('external',17)} Vue fournisseur</a>
         ${order.number ? `<a class="btn" href="${resource}/html">${icon('download',17)} Télécharger la vue HTML</a>` : ''}
       </aside>
