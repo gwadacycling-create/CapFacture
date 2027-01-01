@@ -224,7 +224,7 @@ test('Les migrations conservent les clients historiques, le catalogue, les pièc
   legacy.db.close();
   const upgraded = new Store(filename,'live');
   try {
-    assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version,2);
+    assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version,3);
     const migrated = upgraded.record('clients',historical.id);
     for (const key of Object.keys(historical)) assert.equal(migrated[key],historical[key]);
     assert.equal(migrated.lastName,historical.name);

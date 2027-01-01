@@ -1,4 +1,4 @@
-import { $, $$, esc, field, selectField, button, icon, link, empty, avatar, date, tagged } from './ui.js';
+import { $, $$, esc, field, selectField, button, iconButton, icon, link, empty, avatar, date, tagged } from './ui.js';
 import { countryName } from './country.mjs';
 import { currencies, deliveryModes, incoterms, taxFields, feeFields, calculatePurchase, normalizeCosts, orderTotal } from './purchase-cost.mjs';
 
@@ -66,7 +66,7 @@ const renderCost = (data, calculation) => {
 export function supplierRows(state, suppliers) {
   if (!suppliers.length) return empty('Aucun fournisseur à afficher', 'Crée une fiche ou ajuste la recherche.');
   return `<div class="table-wrap"><table><thead><tr><th>Fournisseur</th><th>Pays</th><th>Contact</th><th>Références</th>
-    <th><span class="sr-only">Ouvrir</span></th></tr></thead><tbody>
+    <th class="actions-cell"><span class="sr-only">Ouvrir</span></th></tr></thead><tbody>
     ${suppliers.map((item, index) => {
       const href = '#suppliers/' + esc(item.id);
       const count = state.purchaseRefs.filter(ref => ref.supplierId === item.id && !ref.archived).length;
@@ -74,7 +74,8 @@ export function supplierRows(state, suppliers) {
         <span><strong>${esc(item.name)}</strong><small>${esc(item.currency)}</small></span></a></td>
         <td>${esc(countryName(item.country))}</td><td>${esc(item.contact || '—')}
         ${item.email || item.phone ? '<small>' + esc(item.email || item.phone) + '</small>' : ''}</td>
-        <td>${count}</td><td><a class="icon-link" href="${href}" aria-label="Ouvrir ${esc(item.name)}">${icon('right',17)}</a></td></tr>`;
+        <td>${count}</td><td class="actions-cell"><div class="row-actions">${iconButton('Supprimer ' + item.name,'delete-record','trash','data-kind="suppliers" ' + attr('data-id',item.id))}
+        <a class="icon-link" href="${href}" aria-label="Ouvrir ${esc(item.name)}">${icon('right',17)}</a></div></td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 
@@ -89,7 +90,7 @@ export function supplierPage(state, supplier, heading) {
   const actions = [
     button('Modifier','edit-record','edit','',supplierAttrs),
     button(supplier.archived ? 'Réactiver' : 'Archiver','archive','archive','',supplierAttrs),
-    button('Supprimer','delete-contact','trash','danger',supplierAttrs)
+    button('Supprimer','delete-record','trash','danger',supplierAttrs)
   ];
   if (!supplier.archived) actions.push(button('Nouveau bon de commande','new-purchase-order','plus','',attr('data-supplier',supplier.id)));
   const orders = (state.purchaseOrders || []).filter(order => order.supplierId === supplier.id);
@@ -103,7 +104,7 @@ export function supplierPage(state, supplier, heading) {
     `<div class="detail-grid supplier-grid"><section class="card recent"><div class="card-head"><div><h2>Références d’achat</h2>
       <p>Coût unitaire et conditions pour chaque quantité enregistrée</p></div>${link('Comparer','suppliers/compare')}</div>
       ${refs.length ? `<div class="table-wrap"><table><thead><tr><th>Référence</th><th>Quantité</th>
-      <th>Délai</th><th class="amount">Prix de revient unitaire</th><th>Actions</th></tr></thead><tbody>
+      <th>Délai</th><th class="amount">Prix de revient unitaire</th><th class="actions-cell"><span class="sr-only">Actions</span></th></tr></thead><tbody>
       ${refs.map(ref => {
         const product = state.catalog.find(item => item.id === ref.productId);
         const opts = attr('data-id',ref.id) + ' ' + attr('data-supplier',supplier.id);
@@ -112,8 +113,9 @@ export function supplierPage(state, supplier, heading) {
           ${ref.archived ? '<small>Archivée</small>' : ''}</td>
           <td>${esc(ref.quantity)}</td><td>${ref.delay == null ? '—' : ref.delay + ' j'}</td>
           <td class="amount strong">${calculatePurchase(ref).unit.formatEuro()}</td>
-          <td><div class="row-actions">${button('Modifier','edit-purchase','edit','',opts)}
-          ${button(ref.archived ? 'Réactiver' : 'Archiver','archive','archive','',attr('data-id',ref.id) + ' data-kind="purchaseRefs"')}</div></td></tr>`;
+          <td class="actions-cell"><div class="row-actions">${iconButton('Modifier la référence ' + ref.reference,'edit-purchase','edit',opts)}
+          ${iconButton((ref.archived ? 'Réactiver' : 'Archiver') + ' la référence ' + ref.reference,'archive','archive',attr('data-id',ref.id) + ' data-kind="purchaseRefs"')}
+          ${iconButton('Supprimer la référence ' + ref.reference,'delete-record','trash',attr('data-id',ref.id) + ' data-kind="purchaseRefs"')}</div></td></tr>`;
       }).join('')}</tbody></table></div>` : empty('Aucune référence', 'Ajoute une référence pour calculer son coût réel.')}
     </section><div class="detail-aside"><section class="card side-card"><h2>Coordonnées</h2>
     ${contacts.map(([label,value]) => `<p><strong>${label}</strong> · ${esc(value)}</p>`).join('')}
@@ -122,7 +124,8 @@ export function supplierPage(state, supplier, heading) {
     ${supplier.notes ? '<p class="note-text">' + esc(supplier.notes) + '</p>' : ''}
     ${supplier.archived ? tagged('draft','Fournisseur archivé') : ''}</section>
     ${orders.length ? `<section class="card side-card"><h2>Bons de commande</h2>
-      ${orders.map(order => link((order.number || 'Brouillon') + ' · ' + order.title, 'suppliers/' + supplier.id + '/' + order.id)).join('')}</section>` : ''}
+      ${orders.map(order => '<div class="linked-order">' + link((order.number || 'Brouillon') + ' · ' + order.title, 'suppliers/' + supplier.id + '/' + order.id) +
+        (order.number ? '' : iconButton('Supprimer le brouillon ' + order.title,'discard-order','trash',attr('data-id',order.id))) + '</div>').join('')}</section>` : ''}
     </div></div>`;
 }
 
