@@ -47,6 +47,9 @@ test('Les écrans principaux affichent des données cohérentes avec le serveur'
     assert.match(visit('quotes/' + quote.id), /Facturer le solde/);
     assert.match(visit('clients/' + invoice.clientId), /Coordonnées/);
     const ref = demo.purchaseRefs[0];
+    assert.match(visit('quotes'), /data-action="discard"/);
+    assert.match(main.innerHTML, /data-action="archive-quote"/);
+    assert.match(visit('catalog'), /data-action="delete-record" data-kind="catalog"/);
     assert.match(visit('clients'), /Particulier/);
     assert.match(main.innerHTML, /Professionnel/);
     assert.match(visit('suppliers'), /Rechercher un nom ou une référence/);

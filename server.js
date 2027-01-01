@@ -10,7 +10,7 @@ const { seed } = require('./lib/demo');
 const { readPreferences, savePreferences } = require('./lib/interface-preferences');
 const { renderPdf } = require('./lib/document-pdf');
 const { renderDocument, policy: documentPolicy } = require('./lib/document-template');
-const { orderById, draftOrder, issueOrder } = require('./lib/purchase-order');
+const { orderById, draftOrder, issueOrder, discardOrder } = require('./lib/purchase-order');
 const { createRegistry } = require('./lib/registry');
 const { createUpdates, prepareLegacy, windowsInstallation } = require('./lib/windows-updates');
 
@@ -22,7 +22,7 @@ const assets = new Map([
   ['/ui.js', ['ui.js', 'text/javascript; charset=utf-8']],
   ['/icon.svg', ['icon.svg', 'image/svg+xml']]
 ]);
-for (const name of ['contacts.js','supplier-ui.js','country.mjs','purchase-cost.mjs','product-ui.js','product-scenario.js','fiscal-ui.js','images.js','purchase-order-ui.js','appearance-ui.js','interface-theme.mjs']) {
+for (const name of ['contacts.js','supplier-ui.js','country.mjs','purchase-cost.mjs','removal.mjs','product-ui.js','product-scenario.js','fiscal-ui.js','images.js','purchase-order-ui.js','appearance-ui.js','interface-theme.mjs']) {
   assets.set('/' + name, [name, 'text/javascript; charset=utf-8']);
 }
 
@@ -256,6 +256,10 @@ function createServer(options = {}) {
           const values = await body(request);
           return json(response, transact(() => draftOrder(ledger, id, values)), id ? 200 : 201);
         }
+        if (method === 'DELETE' && id && !action) {
+          transact(() => discardOrder(ledger, id));
+          return json(response, { ok: true });
+        }
         if (method === 'POST' && id && action === 'issue') {
           return json(response, transact(() => {
             const previous = orderById(ledger, id);
@@ -288,6 +292,10 @@ function createServer(options = {}) {
             return doc;
           }));
         }
+        if (method === 'PUT' && id && action === 'archive') {
+          const values = await body(request);
+          return json(response, transact(() => ledger.archiveQuote(id, values.archived)));
+        }
         if (method === 'POST' && id && action === 'decision') {
           const values = await body(request);
           return json(response, transact(() => ledger.decide(id, values)));
@@ -311,7 +319,7 @@ function createServer(options = {}) {
           const values = await body(request);
           return json(response, transact(() => ledger.archiveRecord(resource, id, values.archived)));
         }
-        if (method === 'DELETE' && id && !action) return json(response, transact(() => ledger.removeContact(resource, id)));
+        if (method === 'DELETE' && id && !action) return json(response, transact(() => ledger.removeRecord(resource, id)));
       }
       throw new InputError('Action introuvable.', 404);
     } catch (error) {

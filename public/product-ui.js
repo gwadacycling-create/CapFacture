@@ -1,4 +1,4 @@
-import { $, esc, field, selectField, area, button, link, icon, money, tagged, empty, date, cents } from './ui.js';
+import { $, esc, field, selectField, area, button, iconButton, link, icon, money, tagged, empty, date, cents } from './ui.js';
 import { countryChoices, countryName } from './country.mjs';
 import { jpegImage } from './images.js';
 import { currencies, readCalculation } from './purchase-cost.mjs';
@@ -167,7 +167,7 @@ export function productRows(state,items,{ market,channel,sort }) {
     });
   }
   return `<div class="table-wrap"><table><thead><tr><th>Produit</th><th>Coût unitaire</th><th>Prix de vente</th>
-    <th>Marge unitaire</th><th>Taux de marge</th><th>État</th></tr></thead><tbody>
+    <th>Marge unitaire</th><th>Taux de marge</th><th>État</th><th class="actions-cell"><span class="sr-only">Actions</span></th></tr></thead><tbody>
     ${rows.map(({product,estimate}) => {
       const sale = estimate?.sales?.[channel];
       const price = sale?.atPrice?.[sale.basis];
@@ -182,7 +182,8 @@ export function productRows(state,items,{ market,channel,sort }) {
         <td>${cost}</td><td>${price ? euros(price) + ' ' + sale.basis.toUpperCase() : product.price ? money(product.price) + ' HT · fiche' : '—'}</td>
         <td>${euros(sale?.atPrice?.margin)}</td><td>${pct(sale?.atPrice?.marginRate)}</td>
         <td>${product.archived ? tagged('draft','Archivé') : sale?.available ? tagged(sale.tone,sale.badge) :
-          product.type === 'services' ? tagged('draft','Prestation') : tagged(estimate ? 'partial' : 'draft',estimate ? 'Calcul incomplet' : 'Prix à calculer')}</td></tr>`;
+          product.type === 'services' ? tagged('draft','Prestation') : tagged(estimate ? 'partial' : 'draft',estimate ? 'Calcul incomplet' : 'Prix à calculer')}</td>
+        <td class="actions-cell"><div class="row-actions">${iconButton('Supprimer ' + product.name,'delete-record','trash','data-kind="catalog" data-id="' + esc(product.id) + '"')}</div></td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 
@@ -207,7 +208,8 @@ export function productPage(state,product,heading) {
   const history = state.calculationHistory.filter(item => item.productId === product.id);
   const opts = 'data-kind="catalog" data-id="' + esc(product.id) + '"';
   const controls = button('Modifier la fiche','edit-record','edit','',opts) +
-    button(product.archived ? 'Réactiver' : 'Archiver','archive','archive','',opts);
+    button(product.archived ? 'Réactiver' : 'Archiver','archive','archive','',opts) +
+    button('Supprimer','delete-record','trash','danger',opts);
   const identification = [product.internalRef,product.category,product.customsCode && 'SH / NC ' + product.customsCode,
     product.origin && 'Origine ' + countryName(product.origin),product.barcode && 'Code-barres ' + product.barcode].filter(Boolean).join(' · ');
   return `<a class="text-link back-link" href="#catalog">${icon('back',17)} Catalogue</a>` +

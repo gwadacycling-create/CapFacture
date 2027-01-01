@@ -198,6 +198,11 @@ tbody tr:hover { background:var(--panel); }
 .row-title,.row-actions { display:flex; gap:8px; align-items:center; }
 .row-title span { text-align:left; }
 .row-actions { justify-content:flex-end; }
+.actions-cell { position:sticky; right:0; background:var(--surface); }
+.actions-cell.actions-cell { padding-left:5px; padding-right:10px; }
+.actions-cell .row-actions { gap:2px; }
+th.actions-cell,tbody tr:hover .actions-cell { background:var(--panel); }
+.linked-order { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .table-progress { accent-color:var(--link); width:min(150px,100%); height:9px; }
 progress { accent-color:var(--green); width:min(150px,100%); height:9px; }
 .empty { display:flex; flex-direction:column; align-items:center; gap:9px; padding:29px 16px; text-align:center; color:var(--ink); }
@@ -420,6 +425,9 @@ dd { margin:0; font-size:12.5px; font-variant-numeric:tabular-nums; color:var(--
   .main,.topbar { padding-left:20px; padding-right:20px; }
   .metric { padding-left:10px; padding-right:10px; }
   .rank-line { gap:6px; }
+  .table-wrap th,.table-wrap td { padding-left:7px; padding-right:7px; }
+  .table-wrap th { white-space:normal; letter-spacing:0; }
+  .table-wrap th:first-child,.table-wrap td:first-child { padding-left:14px; }
 }
 @media (max-width:900px) {
   .shell { grid-template-columns:1fr; }

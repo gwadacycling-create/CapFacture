@@ -1,5 +1,5 @@
 import { $, esc, money, compact, date, decimal, total, names, clientTypes, statusNames, ranges, paths,
-  icon, button, tagged, avatar, link, empty, select, selectField, interval, shiftMonth, shiftDay, mailto } from './ui.js';
+  icon, button, iconButton, tagged, avatar, link, empty, select, selectField, interval, shiftMonth, shiftDay, mailto } from './ui.js';
 import { recordForm, documentForm, movementForm, decisionForm, settingsForm, settingsPayload, expenseFamilies } from './forms.js';
 import { countryChoices } from './country.mjs';
 import { supplierRows, supplierPage, comparisonPage, referenceForm, referenceDetail } from './supplier-ui.js';
@@ -7,6 +7,7 @@ import { productRows, productPage, refsFor } from './product-ui.js';
 import { bindProductPage, historyDetail } from './product-scenario.js';
 import { fiscalPage, bindFiscalPage, rateForm } from './fiscal-ui.js';
 import { markets, channels } from './purchase-cost.mjs';
+import { removalPlan, quoteCanBeArchived } from './removal.mjs';
 import { purchaseOrderForm, purchaseOrderPage } from './purchase-order-ui.js';
 import { applyTheme, appearanceForm, bindAppearance } from './appearance-ui.js';
 
@@ -236,7 +237,7 @@ const countLabel = (count, singular, plural) => count + ' ' + (count === 1 ? sin
 
 function dashboardBanner(invoices, late) {
   const soon = shiftDay(state.today, 7);
-  const reminder = state.docs.filter(doc => doc.kind === 'quote' && doc.state === 'issued' &&
+  const reminder = state.docs.filter(doc => doc.kind === 'quote' && doc.state === 'issued' && !doc.archived &&
     doc.due >= state.today && (doc.issued <= shiftDay(state.today,-7) || doc.due <= soon)).length;
   const due = invoices.filter(doc => doc.due >= state.today && doc.due <= soon)
     .sort((a,b) => a.due.localeCompare(b.due));
@@ -274,13 +275,13 @@ function dashboard() {
     <div class="chart-body">${chart(period)}</div><div class="legend"><span><i></i> Facturé TTC</span><span><i></i> Encaissé TTC</span><span>* Mois en cours, données incomplètes</span>
     ${period === 'all' ? '<span>Graphique sur les 12 derniers mois</span>' : ''}</div></section>${rankingCard(sales)}</div>
     <section class="card recent"><div class="card-head"><div><h2>Documents récents</h2><p>Devis, factures et avoirs</p></div>${link('Toutes les factures','invoices')}</div>
-    ${docsTable(sortedDocs(state.docs).slice(0,5),true)}</section>`;
+    ${docsTable(sortedDocs(state.docs.filter(doc => !doc.archived)).slice(0,5),true)}</section>`;
 }
 
 function docsTable(docs, concise = false) {
   if (!docs.length) return empty('Aucun document', 'Les devis et factures apparaîtront ici.');
   return `<div class="table-wrap"><table><thead><tr><th>Document</th><th>Client</th><th>Statut</th><th>${concise ? 'Date' : 'Date / échéance'}</th>
-    <th class="amount">Total TTC</th>${concise ? '' : '<th class="amount">À encaisser</th>'}<th><span class="sr-only">Ouvrir</span></th></tr></thead><tbody>
+    <th class="amount">Total TTC</th>${concise ? '' : '<th class="amount">À encaisser</th>'}<th class="actions-cell"><span class="sr-only">Ouvrir</span></th></tr></thead><tbody>
     ${docs.map(doc => {
       const href = '#' + (doc.kind === 'quote' ? 'quotes' : 'invoices') + '/' + doc.id;
       const label = doc.kind === 'quote' && doc.status === 'issued' && doc.due < state.today ? 'Expiré' : undefined;
@@ -290,7 +291,9 @@ function docsTable(docs, concise = false) {
         ${!concise && doc.due ? '<small>' + date(doc.due) + '</small>' : ''}</td>
         <td class="amount strong">${money(doc.totals.gross * (doc.kind === 'credit' ? -1 : 1))}</td>
         ${!concise ? '<td class="amount">' + (doc.number && !['quote','credit'].includes(doc.kind) ? money(doc.balance) : '—') + '</td>' : ''}
-        <td><a class="icon-link" href="${href}" aria-label="Ouvrir ${esc(doc.title)}">${icon('right',17)}</a></td></tr>`;
+        <td class="actions-cell"><div class="row-actions">${concise ? '' : !doc.number ? iconButton('Supprimer le brouillon ' + doc.title,'discard','trash',actionId(doc.id)) :
+          quoteCanBeArchived(doc) ? iconButton((doc.archived ? 'Remettre dans la liste ' : 'Archiver ') + doc.number,'archive-quote','archive',actionId(doc.id)) : ''}
+        <a class="icon-link" href="${href}" aria-label="Ouvrir ${esc(doc.title)}">${icon('right',17)}</a></div></td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 function matched(...values) {
@@ -307,13 +310,15 @@ function docListing(route) {
   return heading(paths[route], quote ? 'Prépare tes offres et suis les réponses de tes clients.' : 'Émets tes factures et suis les règlements.',
     newDoc(quote ? 'Nouveau devis' : 'Nouvelle facture', quote ? 'quote' : 'invoice')) +
     `<section class="card">${listFilter('Rechercher un document', (quote ? ['draft','issued','accepted','refused','expired'] :
-      ['draft','issued','partial','paid','late','credited','refundDue']).map(key => [key, statusNames[key] || 'Expiré']))}
+      ['draft','issued','partial','paid','late','credited','refundDue']).map(key => [key, statusNames[key] || 'Expiré']), quote ? `<label class="inline-check">
+        <input type="checkbox" data-archives ${archives ? 'checked' : ''}> Voir les archives</label>` : '')}
     <div data-list-content>${docResults(route)}</div></section>`;
 }
 function docResults(route) {
   return docsTable(docsFor(route).filter(doc => {
     const status = route === 'quotes' && doc.status === 'issued' && doc.due < state.today ? 'expired' : doc.status;
-    return matched(doc.title, doc.number, doc.buyer.name, names[doc.kind]) && (!filter || status === filter);
+    return doc.archived === (archives && route === 'quotes') &&
+      matched(doc.title, doc.number, doc.buyer.name, names[doc.kind]) && (!filter || status === filter);
   }));
 }
 
@@ -351,13 +356,15 @@ function docDetail(doc) {
     ${doc.number && doc.status === 'late' ? `<a class="btn" href="${esc(overdue)}">${icon('mail',17)} Préparer une relance</a>` : ''}
     ${['quote','invoice'].includes(doc.kind) ? button('Dupliquer en brouillon','duplicate','quotes','',actionId(doc.id)) : ''}
     ${!doc.number ? button('Supprimer le brouillon','discard','trash','danger',actionId(doc.id)) : ''}
+    ${quoteCanBeArchived(doc) ? button(doc.archived ? 'Remettre dans la liste' : 'Archiver ce devis','archive-quote','archive','',actionId(doc.id)) : ''}
     ${quote && doc.state === 'issued' ? button('Enregistrer l’acceptation','accept','check','',actionId(doc.id)) +
        button('Enregistrer le refus','refuse','close','',actionId(doc.id)) : ''}
     ${quote && doc.state === 'accepted' && quoteNet < doc.totals.gross ?
       [['deposit','Créer un acompte'],['progress','Créer une situation'],['final','Facturer le solde']].map(([kind,label]) =>
         button(label,'derive','plus','','data-kind="' + kind + '" data-source="' + doc.id + '"')).join('') : ''}
     ${!quote && !credit && doc.number && doc.credited < doc.totals.gross ? button('Créer un avoir','derive','plus','',
-      'data-kind="credit" data-source="' + doc.id + '"') : ''}</section>
+      'data-kind="credit" data-source="' + doc.id + '"') +
+      '<p class="muted form-note">Une facture émise ne se supprime pas. Pour l’annuler, crée un avoir.</p>' : ''}</section>
     ${!quote && !credit && doc.number ? `<section class="card side-card"><h2>Règlements</h2>
       <dl class="small-totals"><div><dt>Net encaissé</dt><dd>${money(doc.received)}</dd></div>
       <div><dt>Avoirs</dt><dd>${money(doc.credited)}</dd></div><div><dt>À encaisser</dt><dd>${money(doc.balance)}</dd></div>
@@ -434,7 +441,7 @@ function recordResults(route) {
   }[route];
   const allSales = route === 'clients' ? issuedSales() : [];
   return `<div class="table-wrap"><table><thead><tr>${headers.map(label => '<th>' + label + '</th>').join('')}
-    <th><span class="sr-only">Actions</span></th></tr></thead><tbody>
+    <th class="actions-cell"><span class="sr-only">Actions</span></th></tr></thead><tbody>
     ${records.map((item,i) => {
       const detail = ['clients','projects'].includes(route);
       const href = '#' + route + '/' + item.id;
@@ -461,9 +468,10 @@ function recordResults(route) {
       const cell = `<span><strong>${esc(item.name)}</strong>${caption ? '<small>' + esc(caption) + '</small>' : ''}</span>`;
       const attrs = 'data-kind="' + route + '" ' + actionId(item.id);
       return `<tr><td>${detail ? `<a href="${href}" class="cell-title row-title">${route === 'clients' ? avatar(item.name,i) : ''}${cell}</a>` : cell}</td>
-        ${columns}<td><div class="row-actions">${detail ? `<a class="icon-link" href="${href}" aria-label="Ouvrir ${esc(item.name)}">${icon('right',17)}</a>` :
+        ${columns}<td class="actions-cell"><div class="row-actions">${detail ? `<a class="icon-link" href="${href}" aria-label="Ouvrir ${esc(item.name)}">${icon('right',17)}</a>` :
           `<button class="icon-btn" type="button" aria-label="Modifier ${esc(item.name)}" data-action="edit-record" ${attrs}>${icon('edit',17)}</button>`}
-        <button class="icon-btn" type="button" aria-label="${item.archived ? 'Réactiver' : 'Archiver'} ${esc(item.name)}" data-action="archive" ${attrs}>${icon('archive',17)}</button></div></td></tr>`;
+        <button class="icon-btn" type="button" aria-label="${item.archived ? 'Réactiver' : 'Archiver'} ${esc(item.name)}" data-action="archive" ${attrs}>${icon('archive',17)}</button>
+        ${iconButton('Supprimer ' + item.name,'delete-record','trash',attrs)}</div></td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 
@@ -482,8 +490,8 @@ function recordDetail(route, item) {
   const attributes = 'data-kind="' + route + '" ' + actionId(item.id);
   return `<a class="text-link back-link" href="#${route}">${icon('back',17)} ${paths[route]}</a>` +
     heading(item.name, client ? clientTypes[item.type] : 'Suivi du projet', button('Modifier','edit-record','edit','',attributes) +
-      (client ? button(item.archived ? 'Réactiver' : 'Archiver','archive','archive','',attributes) +
-        button('Supprimer','delete-contact','trash','danger',attributes) : '') +
+      (client ? button(item.archived ? 'Réactiver' : 'Archiver','archive','archive','',attributes) : '') +
+       button('Supprimer','delete-record','trash','danger',attributes) +
       (client && !item.archived ? button('Nouveau devis','new-doc','plus','primary','data-kind="quote" data-client="' + item.id + '"') : '')) +
     `<div class="entity-metrics">
       ${metric('Facturé HT',revenue,'Avoirs déduits','reports','mint')}
@@ -731,18 +739,30 @@ const actions = {
       return referenceForm(context(),chosen?.supplierId || form.elements.supplier.value,chosen?.id,productId);
     });
   },
-  'delete-contact': element => {
+  'delete-record': element => {
     const { kind,id } = element.dataset;
     const record = byId(state[kind],id);
-    const used = kind === 'clients' ? state.docs.some(doc => doc.clientId === id) || state.projects.some(project => project.clientId === id) :
-      state.purchaseRefs.some(ref => ref.supplierId === id) || state.purchaseOrders.some(order => order.supplierId === id);
-    const description = used ? 'Cette fiche est utilisée ailleurs dans CapFacture. Elle sera archivée.' :
-      'Cette fiche sera supprimée définitivement.';
-    formDialog(used ? 'Archiver cette fiche ?' : 'Supprimer cette fiche ?',
-      '<p><strong>' + esc(record.name) + '</strong> · ' + description + '</p>', used ? 'Archiver' : 'Supprimer', async () => {
+    const plan = removalPlan(kind,record,state);
+    const keep = plan.archive && record.archived;
+    formDialog(keep ? 'Cette fiche doit être gardée' : plan.archive ? 'Archiver au lieu de supprimer ?' : 'Supprimer définitivement ?',
+      `<p><strong>${esc(record.name)}</strong></p>${plan.reason ? '<p>' + esc(plan.reason) + '</p>' : ''}
+      <p>${keep ? 'Elle est déjà archivée.' : plan.archive ? 'La fiche sera archivée. Tu la retrouveras avec « Voir les archives ».' :
+        'Cette action ne peut pas être annulée.'}</p>`, plan.archive ? 'Archiver' : 'Supprimer', keep ? null : async () => {
         const result = await mutate(kind + '/' + id, 'DELETE');
-        message(result.archived ? 'Fiche liée archivée.' : 'Fiche supprimée.');
-        go(kind);
+        message(result.archived ? 'Fiche archivée.' : 'Fiche supprimée.');
+        if (current().id === id) go(kind);
+      });
+  },
+  'archive-quote': async element => {
+    const doc = byId(state.docs,element.dataset.id);
+    await mutate('documents/' + doc.id + '/archive','PUT',{archived:!doc.archived},doc.archived ? 'Devis remis dans la liste.' : 'Devis archivé.');
+  },
+  'discard-order': element => {
+    const order = byId(state.purchaseOrders,element.dataset.id);
+    formDialog('Supprimer ce brouillon ?','<p><strong>' + esc(order.title) + '</strong></p><p>Ce bon de commande n’est pas émis. Il sera supprimé définitivement.</p>',
+      'Supprimer',async () => {
+        await mutate('purchaseOrders/' + order.id,'DELETE',undefined,'Brouillon supprimé.');
+        if (current().selection === order.id) go('suppliers/' + order.supplierId);
       });
   },
   'archive': async element => {
@@ -757,12 +777,14 @@ const actions = {
       <div class="info-box">${esc(doc.title)} <strong>${money(doc.totals.gross)}</strong></div>`,'Émettre',
       () => mutate('documents/' + doc.id + '/issue','POST',undefined,'Document émis.'));
   },
-  'discard': element => formDialog('Supprimer ce brouillon ?', '<p>Le brouillon et ses lignes seront supprimés définitivement.</p>',
-    'Supprimer',async () => {
-      const doc = byId(state.docs,element.dataset.id);
+  'discard': element => {
+    const doc = byId(state.docs,element.dataset.id);
+    formDialog('Supprimer ce brouillon ?', `<p><strong>${esc(doc.title)}</strong> · ${esc(doc.buyer.name)}</p>
+      <p>Le brouillon et ses lignes seront supprimés définitivement.</p>`, 'Supprimer',async () => {
       await mutate('documents/' + doc.id,'DELETE',undefined,'Brouillon supprimé.');
-      go(doc.kind === 'quote' ? 'quotes' : 'invoices');
-    }),
+      if (current().id === doc.id) go(doc.kind === 'quote' ? 'quotes' : 'invoices');
+    });
+  },
   'accept': element => decisionForm(context(),byId(state.docs,element.dataset.id),'accepted'),
   'refuse': element => decisionForm(context(),byId(state.docs,element.dataset.id),'refused'),
   'receipt': element => movementForm(context(),byId(state.docs,element.dataset.id),'receipt'),

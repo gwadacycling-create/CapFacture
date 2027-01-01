@@ -81,7 +81,7 @@ export function purchaseOrderPage(order, heading, base) {
   return `<a class="text-link back-link" href="#suppliers/${esc(order.supplierId)}">${icon('back',17)} Fournisseur</a>` +
     heading(order.title, (order.number || 'Brouillon') + ' · Bon de commande',
       order.number ? '' : button('Modifier','new-purchase-order','edit','',id + ' ' + attrs('data-supplier', order.supplierId)) +
-      button('Émettre le bon','issue-purchase-order','check','primary',id)) +
+      button('Supprimer','discard-order','trash','danger',id) + button('Émettre le bon','issue-purchase-order','check','primary',id)) +
     `<div class="detail-grid">
       <iframe class="document-preview" title="Aperçu du bon de commande" src="${resource}/view"></iframe>
       <aside class="card side-card"><h2>Actions</h2>

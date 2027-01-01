@@ -60,6 +60,8 @@ export const icon = (name, size = 20) => `<svg aria-hidden="true" width="${size}
 export const button = (label, action, glyph = '', variant = '', details = '') => `<button type="button" class="btn ${variant}" data-action="${esc(action)}" ${details}>${glyph ? icon(glyph, 17) : ''}${esc(label)}</button>`;
 export const tagged = (status, label) => `<span class="status ${esc(status)}"><i></i>${esc(label || statusNames[status] || status)}</span>`;
 export const avatar = (name, color = 0) => `<span class="avatar av${color % 5}" aria-hidden="true">${esc(initials(name))}</span>`;
+export const iconButton = (label, action, glyph, details = '') =>
+  `<button type="button" class="icon-btn" title="${esc(label)}" aria-label="${esc(label)}" data-action="${esc(action)}" ${details}>${icon(glyph, 17)}</button>`;
 export const link = (label, path, glyph = 'right') => `<a class="text-link" href="#${esc(path)}">${esc(label)} ${icon(glyph, 15)}</a>`;
 export const empty = (title, description, control = '') => `<div class="empty"><span class="empty-icon">${icon('quotes', 24)}</span><strong>${esc(title)}</strong><p>${esc(description)}</p>${control}</div>`;
 
