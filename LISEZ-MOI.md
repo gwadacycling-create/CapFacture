@@ -1,4 +1,4 @@
-# CapFacture 1.3
+# CapFacture 1.4
 
 Logiciel de gestion commerciale en français. Il fonctionne sur un PC Windows dans Chrome, Edge ou un navigateur récent. Il peut aussi démarrer sur Mac ou Linux avec Node.js. Le serveur écoute uniquement sur l’adresse locale du poste. Les données sont enregistrées dans SQLite.
 
@@ -48,9 +48,15 @@ Paramètres d’exécution facultatifs
 - **Exports.** Le journal des ventes, le livre des recettes et le journal des dépenses se téléchargent au format CSV avec filtre de dates. Les fichiers s’ouvrent dans un tableur. Ils servent au transfert des données vers ton cabinet ou ton outil comptable.
 - **Paramètres.** Renseigne ton identité, ton régime fiscal, tes informations de paiement, tes mentions et ton logo. La date d’émission est calculée selon l’heure de Guadeloupe. Les devis et factures ont chacun leur série. Les acomptes, situations, soldes et avoirs partagent la série des factures. Le compteur continue d’une année à l’autre.
 
+## Apparence et mises à jour
+
+Dans **Paramètres → Apparence du logiciel**, choisis les couleurs du menu, de la barre du haut, du bandeau et des actions. Les changements sont visibles tout de suite. Enregistre pour les conserver dans les deux espaces.
+
+L’installation Windows lit les Releases GitHub. Si une version est prête pendant que tu travailles, CapFacture affiche **Nouvelle version prête**. Enregistre ta saisie, puis clique sur **Redémarrer**. La version installée et la dernière vérification sont dans **Paramètres → Mises à jour**. En cas d’indisponibilité de GitHub, la version locale reste utilisable.
+
 ## Documents Cartes
 
-- Dans **Paramètres → Apparence des documents · Cartes**, règle les deux couleurs et importe, remplace ou masque le logo. La mise en page conserve le contraste des textes sur les aplats. Une émission fige la présentation dans son PDF original.
+- Dans **Paramètres → Apparence des documents · Cartes**, règle les deux couleurs et importe, remplace ou masque le logo. La mise en page conserve le contraste des textes sur les aplats. Les documents existants et les nouveaux reprennent ces réglages. Le bouton « Original émis » télécharge les octets conservés à l’émission, lorsqu’un original existe.
 - Active la signature ou le paiement dans ces paramètres, puis saisis le **lien HTTPS individuel** fourni par ton prestataire dans le brouillon. Le QR code et le lien sont facultatifs. CapFacture enregistre les paiements et les décisions selon le flux habituel.
 - **Vue destinataire** ouvre le document seul. Le bouton **Télécharger la vue HTML** fournit le même document sous forme de fichier à transmettre. Les polices sont intégrées et la page s’ouvre localement.
 - Après règlement, **Copie PDF avec règlement** affiche « Payée » et sa date. Le PDF original reste téléchargeable à l’identique.
@@ -109,3 +115,9 @@ npm test
 ```
 
 Le build vérifie les scripts du serveur et de l’interface statique. Les tests utilisent des bases temporaires. Ils couvrent la facturation existante, la migration SQLite, les calculs des frais d’achat, les écrans et le préremplissage des entreprises par des réponses d’API simulées.
+
+### Publier une version
+
+Une hausse de la version de `package.json` sur `main` lance les tests, le rendu PDF et la compilation Windows. Après succès, GitHub Actions publie une Release `vX.Y.Z` avec `CapFacture-Windows-amd64.zip` et vérifie l’empreinte SHA-256 fournie par GitHub.
+
+L’archive contient un dossier racine `CapFacture/` avec `package.json`, `server.js`, `lib/`, `public/` et les composants Windows. Le code de l’installeur et du contrôle des mises à jour est dans `windows/updater/`. Le lanceur du raccourci Bureau est dans `windows/lanceur/`. Les programmes installés sont séparés des bases SQLite dans `%LOCALAPPDATA%\CapFacture\Donnees` et les sauvegardes avant migration restent sur le poste, dans `Sauvegardes`.

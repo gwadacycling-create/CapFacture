@@ -15,7 +15,7 @@ Le build et les tests doivent passer avant chaque proposition de modification.
 - Ce dépôt est public. N'ajoute jamais de base SQLite, de facture réelle, de donnée client, de clé ou de mot de passe. Les exemples restent fictifs.
 - Interface, messages et documentation en français.
 - Pas de nouvelle dépendance npm sans accord.
-- Une pièce émise, son numéro et son PDF ne changent jamais. Une correction passe par un avoir.
+- Les données d’une pièce émise et son PDF original archivé restent intacts. Le PDF courant, l’impression et les vues Cartes appliquent uniquement les couleurs, le logo et sa taille actuels aux données figées. Une correction de la pièce passe par un avoir.
 - Montants en centimes ou en décimal exact, avec les fonctions de `lib/money.js`. Jamais de calcul d'argent en nombre flottant.
 - Un changement de structure de la base passe par une nouvelle migration dans `lib/migrations.js`, sans perte de données, avec un test.
 - N'invente aucun taux de douane, d'octroi de mer ou de TVA.
