@@ -126,6 +126,36 @@ test('Cartes recolore tous les documents tout en conservant les données émises
   assert.equal((await get(demo + '/original')).status,404);
 });
 
+test('Chaque information apparaît une fois et l’entreprise ne peut pas être son propre client', async t => {
+  const { html, send, raw, get, settings, payload } = await app(t, () => Buffer.from('%PDF-essai'));
+  await send('settings', 'PUT', { ...settings, name:'EI Atelier Test', siren:'', registry:'Micro-entreprise' });
+  assert.equal((await (await get('live/state')).json()).settings.siren, '123456789');
+  const address = { type:'business', street:'2 rue du test', zip:'97110', city:'Pointe-à-Pitre', country:'France' };
+  const buyer = await send('clients', 'POST', { ...address, name:'Club Exemple', siren:'987654321', siret:'98765432100015' });
+  const view = async doc => (await html('live/documents/' + doc.id + '/view')).replace(/<style>.*?<\/style>/s, '');
+  const count = (markup, text) => markup.split(text).length - 1;
+  const draft = await send('documents', 'POST', { ...payload, kind:'quote', clientId:buyer.id });
+  const quote = await view(draft);
+  assert.equal(count(quote, 'SIRET'), 1);
+  assert.match(quote, /<footer.*SIRET 12345678900011 · Micro-entreprise.*<\/footer>/s);
+  assert.doesNotMatch(quote, /987654321|Adresse du client|EI Atelier Test, EI/);
+  assert.equal(count(quote, 'Valable jusqu’au'), 1);
+  assert.equal(count(quote, 'Bon pour accord'), 1);
+  const invoice = await view(await send('documents', 'POST', { ...payload, kind:'invoice', clientId:buyer.id }));
+  assert.equal(count(invoice, 'SIREN 987654321'), 1);
+  assert.match(invoice, /Livraison de biens/);
+  assert.match(await view(await send('documents', 'POST', { ...payload, kind:'quote', clientId:buyer.id, delivery:'Entrepôt Nord' })), /<h2>Livraison<\/h2><p>Entrepôt Nord/);
+
+  const own = await send('clients', 'POST', { ...address, name:'Mon entreprise', siret:'12345678900011' });
+  const mistake = await send('documents', 'POST', { ...payload, kind:'quote', clientId:own.id });
+  const docs = (await (await get('live/state')).json()).docs;
+  assert.deepEqual(docs.filter(doc => doc.ownClient).map(doc => doc.id), [mistake.id]);
+  const refusal = await raw('documents/' + mistake.id + '/issue', 'POST');
+  assert.ok(!refusal.ok);
+  assert.match((await refusal.json()).error, /ta propre entreprise/);
+  assert.match((await send('documents/' + draft.id + '/issue', 'POST')).number, /-00001$/);
+});
+
 test('Le compteur survit à un échec PDF et la série des bons de commande est distincte', async t => {
   let failing = true;
   const { send, raw, html, bytes, payload } = await app(t, () => {
@@ -166,4 +196,19 @@ test('Chromium imprime le gabarit Cartes et les polices embarquées', {
   assert.notDeepEqual(pdf, original);
   assert.match(pdf.subarray(0, 8).toString('ascii'), /^%PDF-/);
   assert.match(pdf.toString('latin1'), /Figtree/);
+});
+
+test('Un devis de quatorze lignes tient sur une page, avec ses conditions et ses mentions', {
+  skip: !process.env.CAPFACTURE_BROWSER
+}, async t => {
+  const { send, bytes, settings, payload } = await app(t, renderPdf);
+  await send('settings', 'PUT', { ...settings, iban:'FR76 0000 0000 0000 0000 0000 000', bic:'EXEMPLEXXX', legal:'Mention complémentaire.' });
+  const buyer = await send('clients', 'POST', { type:'business', name:'Club Exemple', contact:'Alex Exemple', street:'2 rue du test',
+    zip:'97110', city:'Pointe-à-Pitre', country:'France', siret:'98765432100015', email:'club@exemple.test', phone:'0590000000' });
+  const pages = async count => {
+    const lines = Array.from({ length:count }, () => ({ ...payload.lines[0], name:'Maillot personnalisé', description:'' }));
+    const draft = await send('documents', 'POST', { ...payload, kind:'quote', clientId:buyer.id, lines });
+    return (await bytes('live/documents/' + draft.id + '/pdf')).toString('latin1').match(/\/Type\s*\/Page[^s]/g).length;
+  };
+  assert.deepEqual([await pages(2), await pages(14), await pages(40)], [1, 1, 2]);
 });

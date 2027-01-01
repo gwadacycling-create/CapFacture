@@ -61,12 +61,12 @@ a { color: inherit; text-underline-offset: .15em; }
 .hero-main {
   background: var(--primary);
   color: var(--on-primary);
-  padding: 5.5mm 7mm;
-  min-height: 52mm;
+  padding: 5mm 6.5mm;
+  min-height: 35mm;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 5mm;
+  gap: 3mm;
 }
 .hero-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 3mm; }
 .hero h1 { font-size: 26.5px; font-weight: 800; line-height: 1.05; letter-spacing: -.025em; }
@@ -79,8 +79,8 @@ a { color: inherit; text-underline-offset: .15em; }
   text-align: center;
   white-space: nowrap;
 }
-.hero-amount { display: block; font-weight: 850; font-size: 54px; letter-spacing: -.045em; line-height: 1.1; }
-.hero-amount.amount-long { font-size: 42px; }
+.hero-amount { display: block; font-weight: 850; font-size: 42px; letter-spacing: -.04em; line-height: 1.1; }
+.hero-amount.amount-long { font-size: 36px; }
 .hero-aside {
   background: var(--accent);
   color: var(--on-accent);
@@ -93,12 +93,12 @@ a { color: inherit; text-underline-offset: .15em; }
   font-size: 11.6px;
 }
 .hero-aside h2 { font-size: 15px; font-weight: 800; }
-.hero-aside.paid h2 { font-size: 24px; }
+.hero-aside.paid h2, .hero-aside .key-fact { font-size: 24px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
 .hero-aside .qr { width: 24mm; height: 24mm; display: block; background: white; border-radius: 1mm; }
 .hero-aside a { font-weight: 700; }
 .flags { display: flex; gap: 2mm; margin-left: auto; align-self: flex-start; font-size: 10px; white-space: nowrap; }
-.title { font-size: 16px; margin-bottom: -1mm; }
-.info { display: grid; gap: 3.8mm; grid-template-columns: 1fr 1fr 1.13fr; }
+.title { font-size: 16px; }
+.info { display: grid; gap: 3.8mm; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .infobox { background: var(--pale); padding: 3.6mm 4.4mm; font-size: 11.4px; white-space: pre-line; }
 .infobox h2 { font-size: 11.6px; font-weight: 650; color: #59455d; white-space: normal; }
 .infobox strong { font-size: 13px; font-weight: 800; }
@@ -106,6 +106,7 @@ a { color: inherit; text-underline-offset: .15em; }
 .meta > div, .totals dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 3mm; }
 .meta dt { font-weight: 550; color: #59455d; }
 .meta dd { text-align: right; font-weight: 720; }
+.meta .date { white-space: nowrap; }
 .table-box { border: 1px solid var(--line); border-radius: 4mm; overflow: hidden; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
 thead { background: var(--pale); font-weight: 700; display: table-header-group; }
@@ -132,10 +133,21 @@ td:last-child { font-weight: 760; }
 .totals .meter i { display: block; height: 100%; border-radius: 4mm; background: var(--accent); }
 .totals .many-rates { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 2mm; font-size: 9px; }
 .totals .many-rates div { display: flex; justify-content: space-between; gap: 1mm; }
-.sign { border: 1px dashed #6b5a70; padding: 3.4mm 4.5mm; min-height: 29mm; }
+.sign { border: 1px dashed #6b5a70; padding: 3.4mm 4.5mm; min-height: 24mm; }
 .legal { margin-top: auto; color: #6b5a70; font-size: 10.4px; }
 .legal p { margin-bottom: .6mm; }
 .legal strong { color: #26102c; }
+/* Used by the pagination script when it saves a page. */
+.dense .sheet { padding-top: 9mm; }
+.dense .sheet-body { gap: 2.8mm; }
+.dense .hero-main { min-height: 29mm; padding: 4mm 6mm; }
+.dense .hero-amount { font-size: 35px; }
+.dense .hero-aside { padding: 3.5mm 5mm; }
+.dense .infobox { padding: 2.8mm 4.4mm; }
+.dense th, .dense td { padding-top: 1.7mm; padding-bottom: 1.7mm; }
+.dense .totals { padding: 3mm 5mm; }
+.dense .totals dl { gap: 1mm; }
+.dense .sign { min-height: 19mm; padding: 2.6mm 4.5mm; }
 .running-head {
   color: var(--primary-readable);
   border-bottom: 1px solid var(--line);
@@ -165,10 +177,9 @@ td:last-child { font-weight: 760; }
   .sheet { width: 100%; height: auto; padding: 4mm; }
   .sheet-body { flex: 0 0 auto; gap: 3mm; }
   .hero, .summary { grid-template-columns: 1fr; gap: 3mm; }
-  .info { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2mm; }
-  .info .meta { grid-column: 1 / -1; }
-  .hero-main { min-height: 34mm; padding: 4mm; }
-  .hero-amount { font-size: 41px; }
+  .info { grid-auto-flow: row; gap: 2mm; }
+  .hero-main { min-height: 30mm; padding: 4mm; }
+  .hero-amount { font-size: 38px; }
   .hero-aside { padding: 3mm 4mm; }
   .infobox { padding: 3mm; }
   th, td { padding: 1.8mm 1mm; }

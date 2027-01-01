@@ -57,7 +57,7 @@
   await document.fonts.ready;
   measurement.remove();
 
-  function layout() {
+  function fill() {
     pages.length = 0;
     sheets.replaceChildren();
     addPage();
@@ -67,6 +67,21 @@
         for (const row of part.querySelectorAll('tbody tr')) appendRow(row.cloneNode(true));
       } else {
         appendBlock(part.cloneNode(true));
+      }
+    }
+  }
+
+  // Tighter spacing is used only when it saves a page.
+  function layout() {
+    document.body.classList.remove('dense');
+    fill();
+    const normal = pages.length;
+    if (normal > 1) {
+      document.body.classList.add('dense');
+      fill();
+      if (pages.length === normal) {
+        document.body.classList.remove('dense');
+        fill();
       }
     }
     for (const [index, sheet] of pages.entries()) {
