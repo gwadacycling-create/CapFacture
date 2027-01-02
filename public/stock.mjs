@@ -46,11 +46,11 @@ export function lowVariants(stock,product) {
 }
 
 // Texte imprimé sous la désignation : une ligne par couleur, ou une seule ligne de tailles.
-export function splitLabels(split) {
+export function splitLabels(split,[sizes,colors] = ['Tailles','Couleurs']) {
   if (!split?.length) return [];
   const sized = split.some(item => item.size);
-  if (!sized) return ['Couleurs : ' + split.map(item => item.color + ' × ' + pieces(item.qty)).join(', ')];
-  return [...new Set(split.map(item => item.color || ''))].map(color => (color || 'Tailles') + ' : ' +
+  if (!sized) return [colors + ' : ' + split.map(item => item.color + ' × ' + pieces(item.qty)).join(', ')];
+  return [...new Set(split.map(item => item.color || ''))].map(color => (color || sizes) + ' : ' +
     split.filter(item => (item.color || '') === color).map(item => (item.size || 'sans taille') + ' × ' + pieces(item.qty)).join(', '));
 }
 

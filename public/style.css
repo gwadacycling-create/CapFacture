@@ -380,6 +380,12 @@ dd { margin:0; font-size:12.5px; font-variant-numeric:tabular-nums; color:var(--
   .stock-card .card-head { flex-direction:column; }
   .stock-actions { justify-content:flex-start; }
 }
+.receive-head { display:flex; flex-wrap:wrap; gap:3px 10px; align-items:baseline; margin-bottom:6px; }
+.receive-date { margin-top:13px; }
+[data-expense-section] { margin-top:15px; padding-top:13px; border-top:1px solid var(--line); }
+[data-expense-section]:first-child { margin-top:0; padding-top:0; border-top:0; }
+[data-expense-fields] { margin-top:9px; }
+.side-card .stock-history li { align-items:flex-start; }
 .editor-totals { display:flex; flex-wrap:wrap; justify-content:flex-end; column-gap:16px; row-gap:6px; padding:12px 0 0; font-size:12px; }
 .editor-totals span { display:flex; gap:4px; }
 .editor-totals strong { font-variant-numeric:tabular-nums; }
