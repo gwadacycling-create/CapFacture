@@ -17,6 +17,12 @@ const addr = data => field('Adresse de facturation', 'street', data.street, 'tex
 const section = (heading, content) => `<section class="form-section"><h3>${esc(heading)}</h3><div class="form-grid">${content}</div></section>`;
 const required = 'required';
 const val = (form, name, fallback = '') => form.elements[name]?.value ?? fallback;
+const labelOf = (list, key) => list.find(([value]) => value === key)?.[1] || '';
+// La nature se déduit des articles : un maillot du catalogue est une livraison de biens.
+function operationFor(types) {
+  const known = new Set(types.filter(Boolean));
+  return known.size === 2 ? 'mixed' : known.has('goods') ? 'goods' : 'services';
+}
 const raw = form => Object.fromEntries(new FormData(form).entries());
 const valueOr = (x, y) => x ?? y;
 const mapping = {
@@ -71,7 +77,7 @@ export function recordForm(ctx, kind, id) {
 }
 
 function lineRow(line = {}, settings) {
-  return `<div class="editor-line">
+  return `<div class="editor-line" data-type="${esc(line.type || '')}">
     <div class="editor-line-head"><span class="line-count"></span><strong>Article ou prestation</strong>
     <button class="icon-btn delete-line" type="button" aria-label="Retirer la ligne" data-line-remove>${icon('trash',16)}</button></div>
     <div class="form-grid">
@@ -104,7 +110,11 @@ function refreshLines(form) {
     let ht = 0;
     let vat = 0;
     const standard = val(form, 'regime') === 'standard';
-    $$('input[name="rate"]', form).forEach(input => { input.disabled = !standard; });
+    $$('input[name="rate"]', form).forEach(input => {
+      input.disabled = !standard;
+      const box = input.closest('label') || input.parentElement;
+      box.hidden = !standard;
+    });
     for (const line of readLines(form)) {
       if (line.discount > 10000) throw new Error();
       const net = Number((BigInt(line.qty) * BigInt(line.price) * BigInt(10000 - line.discount) + 5000000n) / 10000000n);
@@ -137,27 +147,38 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
     invoice: 'Nouvelle facture', final: 'Facture de solde', credit: 'Nouvel avoir',
     progress: 'Facture de situation', deposit: 'Facture d’acompte'
   }[kind];
+  const firstInvoice = kind === 'final' && source && !state.docs.some(item => item.sourceId === source.id && item.number && item.kind !== 'credit');
   const intro = source ? `<div class="info-box">${esc(source.number)} · ${esc(source.buyer.name)} <strong>${money(source.totals.gross)}</strong></div>` :
     !isQuote && !settings.vatRegime ? '<div class="info-box">Renseigne ton régime de TVA dans Paramètres avant d’émettre une facture.</div>' : '';
-  const main = field('Objet', 'title', doc?.title || (source ? names[kind] + ' · ' + source.title : ''), 'text', required, true) +
-    (source ? '' : selectField('Client', 'clientId', choices, activeClient, required, 'Choisir un client') +
-      selectField('Projet', 'projectId', projectItems(state, doc?.projectId), doc?.projectId, '', 'Aucun projet')) +
+  const usual = { operation: operationFor(state.catalog.filter(item => !item.archived).map(item => item.type)),
+    regime: settings.vatRegime === 'vat' ? 'standard' : 'franchise' };
+  const serviceDate = field(isQuote ? 'Date prévisionnelle de la prestation' : 'Date de l’opération', 'serviceDate',
+    doc?.serviceDate || (isQuote ? '' : isCredit ? (source?.serviceDate || today) : today), 'date', isQuote ? '' : required);
+  const main = field('Objet', 'title', doc?.title || (source ? (firstInvoice ? '' : names[kind] + ' · ') + source.title : ''), 'text', required, true) +
+    (source ? '' : selectField('Client', 'clientId', choices, activeClient, required, 'Choisir un client')) +
     (!isCredit ? field(isQuote ? 'Valable jusqu’au' : 'Échéance', 'due',
       doc?.due || shiftDay(today, isQuote ? settings.quoteDays : settings.paymentDays), 'date', required) : '') +
-    field(isQuote ? 'Date prévisionnelle de la prestation' : 'Date de l’opération', 'serviceDate',
-      doc?.serviceDate || (isQuote ? '' : isCredit ? (source?.serviceDate || today) : today), 'date', isQuote ? '' : required) +
-    (source ? '' : selectField('Nature de l’opération', 'operation', operations, doc?.operation || 'services') +
-      selectField('Régime sur le document', 'regime', regimeOptions, doc?.regime || (settings.vatRegime === 'vat' ? 'standard' : 'franchise')) +
-      field('Bon de commande du client', 'orderNo', doc?.orderNo) +
-      field('Adresse de livraison distincte', 'delivery', doc?.delivery) +
-      field('Base légale de TVA si applicable', 'taxNote', doc?.taxNote, 'text', '', true) +
-      field('Mention de garantie si applicable', 'warranty', doc?.warranty, 'text', '', true)) + area('Notes visibles sur le document', 'notes', doc?.notes);
+    (isQuote ? '' : serviceDate) + (source ? area('Notes visibles sur le document', 'notes', doc?.notes) : '');
   const actionLink = !isCredit && (isQuote ? settings.documentSignature : settings.documentPayment)
     ? field(isQuote ? 'Lien HTTPS de signature pour ce devis' : 'Lien HTTPS de paiement pour cette facture',
       'actionUrl', doc?.actionUrl, 'url', 'maxlength="900"', true) : '';
+  // Les cases rares restent repliées, sauf si le document en utilise déjà une.
+  const special = doc && ((doc.regime !== usual.regime) || doc.taxNote || doc.orderNo || doc.warranty || doc.projectId || doc.actionUrl);
+  const more = source ? '' : `<details class="more-options" data-more-options ${special ? 'open' : ''}>
+    <summary>Plus d’options <span class="muted" data-options-summary></span></summary><div class="form-grid">
+    ${selectField('Nature de l’opération', 'operation', operations, doc?.operation || usual.operation) +
+      selectField('Régime de TVA', 'regime', regimeOptions, doc?.regime || usual.regime) +
+      field('Base légale de TVA si applicable', 'taxNote', doc?.taxNote, 'text', '', true) +
+      (isQuote ? serviceDate : '') +
+      selectField('Projet', 'projectId', projectItems(state, doc?.projectId), doc?.projectId, '', 'Aucun projet') +
+      field('Bon de commande du client', 'orderNo', doc?.orderNo) +
+      field('Adresse de livraison distincte', 'delivery', doc?.delivery) +
+      field('Mention de garantie si applicable', 'warranty', doc?.warranty, 'text', '', true) + actionLink}</div></details>`;
+  const notes = source ? '' : `<section class="form-section"><div class="form-grid">${area('Notes visibles sur le document', 'notes', doc?.notes)}</div></section>`;
   let lines;
   if (!source) {
-    const available = state.catalog.filter(item => !item.archived).map(item => [item.id, item.name + ' · ' + money(item.price)]);
+    const available = state.catalog.filter(item => !item.archived)
+      .map(item => [item.id, item.name + ' · ' + (item.price ? money(item.price) : 'prix à calculer')]);
     lines = `<section class="form-section"><div class="section-title"><h3>Lignes du document</h3>
       <select aria-label="Ajouter depuis le catalogue" data-catalog>${options(available, '', 'Ajouter depuis le catalogue')}</select></div>
       <div data-lines>${(doc?.lines || [{}]).map(line => lineRow(line, settings)).join('')}</div>
@@ -173,14 +194,15 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
         const custom = doc?.progress?.[line.key];
         return number(line.name + ' (%)', 'progress-' + line.key, custom == null ? '' : custom/100, '.01', '100');
       }).join('')}</div></details>`;
-    const explanation = kind === 'final' ? 'Les acomptes, situations et avoirs émis sur le devis sont pris en compte dans le solde.' :
+    const explanation = firstInvoice ? 'La facture reprend toutes les lignes et les prix du devis accepté.' : kind === 'final' ? 'Les acomptes, situations et avoirs émis sur le devis sont pris en compte dans le solde.' :
       kind === 'credit' ? 'L’avoir reprend les taux de TVA de la facture et se limite au montant restant à créditer.' :
         kind === 'deposit' ? 'Le pourcentage s’applique au total du devis, avec sa ventilation de TVA.' : '';
     lines = kind === 'final' ? `<p class="info-box">${explanation}</p>` :
       section('Calcul du document', number(caption, 'percentage', defaultPercentage, '.01', '100') +
         (explanation ? `<p class="muted form-note">${explanation}</p>` : '')) + progress;
   }
-  const form = formDialog(doc ? 'Modifier le brouillon' : title, intro + section('Informations', main + actionLink) + lines,
+  const form = formDialog(doc ? 'Modifier le brouillon' : firstInvoice ? 'Nouvelle facture' : title,
+    intro + section('Informations', main + (source ? actionLink : '')) + lines + notes + more,
     'Enregistrer le brouillon', async form => {
       const data = { ...raw(form), kind, sourceId: sourceId || '', requestId };
       if (!source) data.lines = readLines(form);
@@ -204,13 +226,28 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
       select.innerHTML = options(projectItems(state, doc?.projectId).filter(([id]) => allowed.has(id)), previous, 'Aucun projet');
       if (allowed.has(previous)) select.value = previous;
     };
-    form.addEventListener('input', () => refreshLines(form));
+    let chosenOperation = !!doc;
+    const refreshOptions = () => {
+      const types = $$('.editor-line', form).map(row => row.dataset.type);
+      if (!chosenOperation && types.some(Boolean)) form.elements.operation.value = operationFor(types);
+      $('[data-options-summary]', form).textContent = '· ' + labelOf(operations, val(form, 'operation')) + ' · ' +
+        labelOf(regimeOptions, val(form, 'regime'));
+    };
+    form.addEventListener('input', event => {
+      if (event.target.name === 'operation') chosenOperation = true;
+      refreshLines(form);
+      refreshOptions();
+    });
     form.elements.clientId.addEventListener('change', filteredProjects);
     form.addEventListener('click', event => {
-      if (event.target.closest('[data-line-add]')) $('[data-lines]', form).insertAdjacentHTML('beforeend', lineRow({}, settings));
+      if (event.target.closest('[data-line-add]')) {
+        $('[data-lines]', form).insertAdjacentHTML('beforeend', lineRow({}, settings));
+        $$('input[name="lineName"]', form).at(-1).focus();
+      }
       const remove = event.target.closest('[data-line-remove]');
       if (remove && $$('.editor-line', form).length > 1) remove.closest('.editor-line').remove();
       refreshLines(form);
+      refreshOptions();
     });
     $('[data-catalog]', form).addEventListener('change', event => {
       const selected = state.catalog.find(item => item.id === event.target.value);
@@ -222,9 +259,11 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
       else lines.insertAdjacentHTML('beforeend', html);
       event.target.value = '';
       refreshLines(form);
+      refreshOptions();
     });
     filteredProjects();
     refreshLines(form);
+    refreshOptions();
   }
   return form;
 }

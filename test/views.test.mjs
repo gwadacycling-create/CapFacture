@@ -44,7 +44,7 @@ test('Les écrans principaux affichent des données cohérentes avec le serveur'
     const invoice = demo.docs.find(doc => doc.balance > 0);
     const quote = demo.docs.find(doc => doc.kind === 'quote' && doc.state === 'accepted');
     assert.match(visit('invoices/' + invoice.id), /Enregistrer un règlement/);
-    assert.match(visit('quotes/' + quote.id), /Facturer le solde/);
+    assert.match(visit('quotes/' + quote.id), /Facturer le solde|Transformer en facture/);
     assert.match(visit('clients/' + invoice.clientId), /Coordonnées/);
     const ref = demo.purchaseRefs[0];
     assert.match(visit('quotes'), /data-action="discard"/);

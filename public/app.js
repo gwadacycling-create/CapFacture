@@ -91,15 +91,49 @@ function context() {
     companySearch: (query, signal) => api('companies?' + query, 'GET', undefined, signal) };
 }
 
+let unsaved = false;
+function askBeforeLeaving(show) {
+  const notice = $('[data-leave]', dialog);
+  notice.hidden = !show;
+  $('[data-form-actions]', dialog).hidden = show;
+  if (show) $('[data-action="stay"]', dialog).focus();
+}
+function leaveDialog() {
+  if (!unsaved) return dialog.close();
+  // Un deuxième appui sur Échap revient à la saisie : seul « Abandonner » l’efface.
+  askBeforeLeaving($('[data-leave]', dialog).hidden);
+}
+
 function formDialog(title, body, submit, onSubmit, wide = false, hint = '') {
   if (dialog.open) dialog.close();
+  unsaved = false;
   dialog.className = 'dialog' + (wide ? ' dialog-wide' : '');
   dialog.innerHTML = `<div class="dialog-head"><div><h2 id="dialog-title">${esc(title)}</h2>${hint ? '<p>' + esc(hint) + '</p>' : ''}</div>
     <button class="icon-btn" type="button" data-action="close" aria-label="Fermer">${icon('close')}</button></div>
     <form><div class="dialog-body">${body}</div>${onSubmit ?
       `<footer class="dialog-footer"><p class="form-error" data-error role="alert"></p>
-        <div>${button('Annuler','close')}<button class="btn primary" type="submit">${esc(submit)}</button></div></footer>` : ''}</form>`;
+        <div data-form-actions>${button('Annuler','close')}<button class="btn primary" type="submit">${esc(submit)}</button></div>
+        <div class="leave-notice" data-leave role="alert" hidden><p>Ta saisie n’est pas enregistrée.</p>
+          ${button('Abandonner','abandon','','danger')}${button('Continuer la saisie','stay','','primary')}</div></footer>` : ''}</form>`;
   const form = $('form', dialog);
+  if (onSubmit) {
+    const changed = () => { unsaved = true; };
+    form.addEventListener('input', changed);
+    form.addEventListener('change', changed);
+    // Une case à corriger dans une partie repliée doit être visible.
+    form.addEventListener('invalid', event => { const folded = event.target.closest('details'); if (folded) folded.open = true; }, true);
+  }
+  dialog.onkeydown = event => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    leaveDialog();
+  };
+  dialog.oncancel = event => {
+    if (event.target !== dialog || !unsaved) return;
+    event.preventDefault();
+    askBeforeLeaving(true);
+  };
+  dialog.onclose = () => { unsaved = false; };
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!onSubmit) return;
@@ -323,6 +357,20 @@ function docResults(route) {
   }));
 }
 
+// Une facture qui reprend tout le devis est une simple facture. « Solde » sert après un acompte ou une situation.
+const docName = doc => doc.kind === 'final' && !doc.earlierReferences?.length ? names.invoice : names[doc.kind];
+
+function marginCard(doc) {
+  // Un acompte ou une vente sans coût connu donnerait une marge de 100 %, qui serait fausse.
+  if (doc.kind === 'credit' || doc.kind === 'deposit') return '';
+  const unknown = doc.operation === 'services' ? [] : doc.lines.filter(line => line.ht > 0 && !line.cost);
+  const body = unknown.length ? `<p>Coût à renseigner pour ${unknown.map(line => '<b>' + esc(line.name) + '</b>').join(', ')}.</p>
+      <p class="muted form-note">La marge s’affiche quand chaque ligne a un coût. Calcule-le dans la fiche du produit, puis reporte-le dans la ligne.</p>` :
+    `<dl class="small-totals"><div><dt>Coût des lignes</dt><dd>${money(doc.totals.costTotal)}</dd></div>
+      <div><dt>Marge brute HT</dt><dd>${money(doc.totals.ht - doc.totals.costTotal)}</dd></div></dl>`;
+  return `<section class="card side-card"><h2>Estimation interne</h2>${body}</section>`;
+}
+
 function docDetail(doc) {
   const quote = doc.kind === 'quote';
   const credit = doc.kind === 'credit';
@@ -337,18 +385,24 @@ function docDetail(doc) {
   }
   if (doc.number && !quote && !credit && doc.balance > 0) controls.push(button('Enregistrer un règlement','receipt','cash','primary',actionId(doc.id)));
   if (doc.number && !quote && doc.refund > 0) controls.push(button('Enregistrer un remboursement','refund','cash','primary',actionId(doc.id)));
+  const billable = quote && doc.state === 'accepted' && quoteNet < doc.totals.gross;
+  const started = links.some(item => item.number && item.kind !== 'credit');
+  const derive = (kind, label, primary = false) => button(label,'derive','plus',primary ? 'primary' : '','data-kind="' + kind + '" data-source="' + doc.id + '"');
+  if (billable && !links.some(item => item.kind === 'final' && !item.number))
+    controls.push(derive('final',started ? 'Facturer le solde' : 'Transformer en facture',true));
   const resource = base() + 'documents/' + doc.id;
   const pdf = `<a class="btn" href="${resource}/pdf">${icon('download',17)} Télécharger le PDF</a>`;
   const recipientView = `<a class="btn" href="${resource}/view" target="_blank" rel="noopener">${icon('external',17)} Vue destinataire</a>`;
-  const email = mailto(doc.buyer.email, (names[doc.kind] || '') + ' ' + doc.number + ' · ' + doc.title,
+  const email = mailto(doc.buyer.email, docName(doc) + ' ' + doc.number + ' · ' + doc.title,
     'Bonjour,\n\nVeuillez trouver ci-joint votre document ' + doc.number +
     '.\n\n' + (doc.seller.tradeName || doc.seller.name));
   const overdue = mailto(doc.buyer.email, 'Relance de paiement · ' + doc.number,
-    'Bonjour,\n\nLa facture ' + doc.number + ' arrivée à échéance le ' + date(doc.due) +
-    ' présente un solde de ' + money(doc.balance) + '. Peux-tu nous indiquer la date de règlement prévue ?\n\n' +
+    'Bonjour,\n\nSauf erreur de notre part, la facture ' + doc.number + ', arrivée à échéance le ' + date(doc.due) +
+    ', présente un solde de ' + money(doc.balance) + '.\n\nPourriez-vous nous indiquer la date de règlement prévue ? ' +
+    'Si votre paiement est déjà parti, merci de ne pas tenir compte de ce message.\n\nCordialement,\n' +
     (doc.seller.tradeName || doc.seller.name));
   return `<a class="text-link back-link" href="#${quote ? 'quotes' : 'invoices'}">${icon('back',17)} ${quote ? 'Tous les devis' : 'Toutes les factures'}</a>` +
-    heading(doc.title, (doc.number || 'Brouillon') + ' · ' + names[doc.kind], controls.join('')) +
+    heading(doc.title, (doc.number || 'Brouillon') + ' · ' + docName(doc), controls.join('')) +
     (doc.ownClient ? `<div class="info-box warning" role="alert"><span>Le client choisi, <b>${esc(doc.buyer.name)}</b>, est ta propre entreprise (même SIREN). Modifie le brouillon et choisis le client qui achète. Pour afficher ce nom comme vendeur, renseigne « Nom commercial » dans Paramètres.</span></div>` : '') +
     `<div class="detail-grid"><iframe class="document-preview" title="Aperçu du document" src="${resource}/view"></iframe>
     <div class="detail-aside"><section class="card side-card"><h2>Actions</h2>${pdf}${doc.hasOriginal ? `<a class="btn" href="${resource}/original">${icon('download',17)} Original émis</a>` : ''}${recipientView}
@@ -361,9 +415,7 @@ function docDetail(doc) {
     ${quoteCanBeArchived(doc) ? button(doc.archived ? 'Remettre dans la liste' : 'Archiver ce devis','archive-quote','archive','',actionId(doc.id)) : ''}
     ${quote && doc.state === 'issued' ? button('Enregistrer l’acceptation','accept','check','',actionId(doc.id)) +
        button('Enregistrer le refus','refuse','close','',actionId(doc.id)) : ''}
-    ${quote && doc.state === 'accepted' && quoteNet < doc.totals.gross ?
-      [['deposit','Créer un acompte'],['progress','Créer une situation'],['final','Facturer le solde']].map(([kind,label]) =>
-        button(label,'derive','plus','','data-kind="' + kind + '" data-source="' + doc.id + '"')).join('') : ''}
+    ${billable ? derive('deposit','Créer un acompte') + derive('progress','Créer une situation') : ''}
     ${!quote && !credit && doc.number && doc.credited < doc.totals.gross ? button('Créer un avoir','derive','plus','',
       'data-kind="credit" data-source="' + doc.id + '"') +
       '<p class="muted form-note">Une facture émise ne se supprime pas. Pour l’annuler, crée un avoir.</p>' : ''}</section>
@@ -372,12 +424,10 @@ function docDetail(doc) {
       <div><dt>Avoirs</dt><dd>${money(doc.credited)}</dd></div><div><dt>À encaisser</dt><dd>${money(doc.balance)}</dd></div>
       ${doc.refund ? '<div><dt>À rembourser</dt><dd>' + money(doc.refund) + '</dd></div>' : ''}</dl>
       ${payments.map(payment => `<div class="payment-item"><span>${date(payment.date)} · ${esc(payment.method)}</span><strong>${money(payment.amount)}</strong></div>`).join('')}</section>` : ''}
-    ${!credit ? `<section class="card side-card"><h2>Estimation interne</h2>
-      <dl class="small-totals"><div><dt>Coût des lignes</dt><dd>${money(doc.totals.costTotal)}</dd></div>
-      <div><dt>Marge brute HT</dt><dd>${money(doc.totals.ht - doc.totals.costTotal)}</dd></div></dl></section>` : ''}
+    ${marginCard(doc)}
     ${doc.decision ? `<section class="card side-card"><h2>Décision du client</h2><p>${date(doc.decision.date)}</p><p>${esc(doc.decision.reference)}</p></section>` : ''}
     ${links.length ? `<section class="card side-card"><h2>Documents liés</h2>
-    ${links.map(item => link(item.number || names[item.kind] + ' · brouillon','invoices/' + item.id)).join('')}</section>` : ''}
+    ${links.map(item => link(item.number || docName(item) + ' · brouillon','invoices/' + item.id)).join('')}</section>` : ''}
     </div></div>`;
 }
 
@@ -530,12 +580,22 @@ function reportsPage() {
       <td class="strong">${esc(entry.action)}</td><td>${esc(entry.description)}</td></tr>`).join('')}</tbody></table></div>` :
       empty('Aucune opération enregistrée','Les créations et émissions apparaîtront ici.')}</section>`;
 }
+function backupStatus() {
+  const copies = state.backups;
+  if (!copies || mode === 'demo') return '';
+  if (copies.failed) return '<p class="info-box warning" role="alert">La dernière copie automatique a échoué. Clique sur « Sauvegarder la base » et garde le fichier.</p>';
+  const last = copies.lastAt && new Date(copies.lastAt);
+  return `<p><strong>Copie automatique chaque jour.</strong> ${last ? 'Dernière copie le ' + esc(last.toLocaleDateString('fr-FR')) + ' à ' +
+      esc(last.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})) + '. ' : 'La première arrive dans un instant. '}CapFacture garde les ${copies.keep} derniers jours d’utilisation.</p>
+    <p class="muted form-note">Dossier : <span class="path">${esc(copies.directory)}</span></p>
+    <p class="muted form-note">Ces copies restent sur cet ordinateur. Garde aussi une copie sur une clé USB de temps en temps.</p>`;
+}
 function settingsPage() {
   return heading('Paramètres','Identité, mentions des documents et sauvegarde des données.') +
     `<div class="settings-grid"><div>${appearanceForm(state.appearance.theme)}${settingsForm(state)}</div><aside class="card side-card">
     <h2>Mises à jour</h2><div id="update-settings"></div>
     <h2>Fiscalité des produits</h2>${link('TVA, barèmes et seuil de marge','settings/taxes')}
-    <h2>Sauvegarde locale</h2><p>Télécharge une copie de la base ${mode === 'demo' ? 'de démonstration' : 'de ton entreprise'}.</p>
+    <h2>Sauvegarde locale</h2>${backupStatus()}<p>Télécharge une copie de la base ${mode === 'demo' ? 'de démonstration' : 'de ton entreprise'}.</p>
     <a class="btn" href="${base()}backup">${icon('download',17)} Sauvegarder la base</a>
     <h2>Espace de travail</h2><p>${mode === 'demo' ? 'Voici des données fictives. Ton espace réel utilise sa propre base.' :
       'Tes données réelles sont enregistrées sur cet ordinateur.'}</p>
@@ -686,7 +746,9 @@ const actions = {
     state.appearance = await api('appearance','PUT',{ showBanner:!state.appearance.showBanner });
     render();
   },
-  'close': () => dialog.close(),
+  'close': () => leaveDialog(),
+  'abandon': () => dialog.close(),
+  'stay': () => { askBeforeLeaving(false); $('.dialog-body input, .dialog-body select, .dialog-body textarea', dialog)?.focus(); },
   'menu': () => { mobileMenu = !mobileMenu; menu(); topbar(); },
   'switch': chooseMode,
   'global-search': globalSearch,
@@ -830,6 +892,7 @@ document.addEventListener('keydown',event => {
     globalSearch();
   }
 });
+window.addEventListener('beforeunload',event => { if (unsaved && dialog.open) event.preventDefault(); });
 window.addEventListener('hashchange',() => {
   search = '';
   filter = '';
