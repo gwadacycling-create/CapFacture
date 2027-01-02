@@ -13,6 +13,7 @@ const { renderDocument, policy: documentPolicy } = require('./lib/document-templ
 const { orderById, draftOrder, issueOrder, discardOrder, receiveOrder, cancelReceipt } = require('./lib/purchase-order');
 const { createRegistry } = require('./lib/registry');
 const { createDailyBackup } = require('./lib/daily-backup');
+const { createMailer } = require('./lib/mailer');
 const { createUpdates, prepareLegacy, windowsInstallation } = require('./lib/windows-updates');
 
 const assets = new Map([
@@ -23,7 +24,7 @@ const assets = new Map([
   ['/ui.js', ['ui.js', 'text/javascript; charset=utf-8']],
   ['/icon.svg', ['icon.svg', 'image/svg+xml']]
 ]);
-for (const name of ['contacts.js','supplier-ui.js','country.mjs','purchase-cost.mjs','removal.mjs','stock.mjs','stock-ui.js','product-ui.js','product-scenario.js','fiscal-ui.js','images.js','purchase-order-ui.js','purchase-receipt.mjs','appearance-ui.js','interface-theme.mjs']) {
+for (const name of ['mail-ui.js','contacts.js','supplier-ui.js','country.mjs','purchase-cost.mjs','removal.mjs','stock.mjs','stock-ui.js','product-ui.js','product-scenario.js','fiscal-ui.js','images.js','purchase-order-ui.js','purchase-receipt.mjs','appearance-ui.js','interface-theme.mjs']) {
   assets.set('/' + name, [name, 'text/javascript; charset=utf-8']);
 }
 
@@ -144,6 +145,7 @@ function createServer(options = {}) {
   const updates = options.updates || createUpdates(installation);
   const backupDirectory = options.backupDirectory || (installation && join(installation.root, 'Sauvegardes', 'Quotidiennes'));
   const backups = backupDirectory ? createDailyBackup(backupDirectory) : null;
+  const mailer = options.mailer || createMailer(base);
   let restartPending = false;
   const prepareData = () => { getLedger('live'); getLedger('demo'); };
   const disconnectData = () => {
@@ -211,6 +213,10 @@ function createServer(options = {}) {
       if (resource === 'appearance' && !id && method === 'PUT') {
         return json(response, savePreferences(base, await body(request)));
       }
+      if (resource === 'mail' && !id && ['PUT','DELETE'].includes(method)) {
+        ensure(mode === 'live', 'La démonstration n’envoie aucun e-mail.', 409);
+        return json(response, method === 'PUT' ? await mailer.connect(await body(request)) : mailer.disconnect());
+      }
       const ledger = getLedger(mode);
       if (resource === 'appearance' && id === 'documents' && !action && method === 'PUT') {
         const { documentColor, documentAccent } = await body(request);
@@ -241,7 +247,8 @@ function createServer(options = {}) {
         const values = await body(request);
         return json(response,ledger.store.transaction(() => ledger.saveFiscalSettings(values)));
       }
-      if (method === 'GET' && resource === 'state' && !id) return json(response, { ...ledger.snapshot(), appearance: readPreferences(base), backups: backups && backups.status() });
+      if (method === 'GET' && resource === 'state' && !id) return json(response, { ...ledger.snapshot(), appearance: readPreferences(base), backups: backups && backups.status(),
+        mail: mode === 'live' ? mailer.status() : { available: false, email: '' } });
       if (method === 'GET' && ['documents','purchaseOrders'].includes(resource) && id && ['pdf','original','view','html'].includes(action)) {
         const doc = resource === 'documents' ? ledger.document(id) : orderById(ledger, id);
         return documentResponse(response, ledger, doc, mode, action, url.searchParams, pdfRenderer);
@@ -301,6 +308,17 @@ function createServer(options = {}) {
             const doc = ledger.issue(id, { freezeBranding: true });
             ledger.store.archivePdf(doc.id, pdfRenderer(documentHtml(ledger, doc, mode)));
             return doc;
+          }));
+        }
+        if (method === 'POST' && id && action === 'email') {
+          const { requestId, reminder, to, subject, text } = await body(request);
+          ensure(mode === 'live', 'La démonstration n’envoie aucun e-mail.', 409);
+          const doc = ledger.document(id);
+          ensure(doc.number, 'Émets le document avant de l’envoyer.', 409);
+          const content = ledger.store.archivedPdf(doc.id) || pdfRenderer(documentHtml(ledger, doc, mode));
+          return json(response, await mailer.send({
+            requestId, to, subject, text, name: doc.seller.tradeName || doc.seller.name, attachment: { name: doc.number + '.pdf', content },
+            onSent: recipient => ledger.store.log(reminder === true ? 'Relance envoyée' : 'E-mail envoyé', doc.id, doc.number + ' · ' + recipient)
           }));
         }
         if (method === 'PUT' && id && action === 'archive') {
