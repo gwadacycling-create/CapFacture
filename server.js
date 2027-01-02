@@ -5,13 +5,14 @@ const { readFile, mkdtemp, rm } = require('node:fs/promises');
 const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
 const { Store } = require('./lib/store');
-const { Ledger, InputError, ensure, documentNames, invoiceKinds, branding } = require('./lib/domain');
+const { Ledger, InputError, ensure, documentName, invoiceKinds, branding } = require('./lib/domain');
 const { seed } = require('./lib/demo');
 const { readPreferences, savePreferences } = require('./lib/interface-preferences');
 const { renderPdf } = require('./lib/document-pdf');
 const { renderDocument, policy: documentPolicy } = require('./lib/document-template');
 const { orderById, draftOrder, issueOrder, discardOrder } = require('./lib/purchase-order');
 const { createRegistry } = require('./lib/registry');
+const { createDailyBackup } = require('./lib/daily-backup');
 const { createUpdates, prepareLegacy, windowsInstallation } = require('./lib/windows-updates');
 
 const assets = new Map([
@@ -74,7 +75,7 @@ function csv(ledger, kind, query) {
     rows = [['Date', 'Numéro', 'Type', 'Client', 'HT EUR', 'TVA EUR', 'TTC EUR', 'Référence']];
     for (const doc of docs.sort(order('issued', 'number'))) {
       const sign = doc.kind === 'credit' ? -1 : 1;
-      rows.push([doc.issued, doc.number, documentNames[doc.kind], doc.buyer.name,
+      rows.push([doc.issued, doc.number, documentName(doc), doc.buyer.name,
         sign * doc.totals.ht / 100, sign * doc.totals.tax / 100, sign * doc.totals.gross / 100, doc.sourceNumber || '']);
     }
   } else if (kind === 'receipts') {
@@ -141,6 +142,8 @@ function createServer(options = {}) {
   const ledgers = new Map();
   const installation = windowsInstallation();
   const updates = options.updates || createUpdates(installation);
+  const backupDirectory = options.backupDirectory || (installation && join(installation.root, 'Sauvegardes', 'Quotidiennes'));
+  const backups = backupDirectory ? createDailyBackup(backupDirectory) : null;
   let restartPending = false;
   const prepareData = () => { getLedger('live'); getLedger('demo'); };
   const disconnectData = () => {
@@ -234,7 +237,7 @@ function createServer(options = {}) {
         const values = await body(request);
         return json(response,ledger.store.transaction(() => ledger.saveFiscalSettings(values)));
       }
-      if (method === 'GET' && resource === 'state' && !id) return json(response, { ...ledger.snapshot(), appearance: readPreferences(base) });
+      if (method === 'GET' && resource === 'state' && !id) return json(response, { ...ledger.snapshot(), appearance: readPreferences(base), backups: backups && backups.status() });
       if (method === 'GET' && ['documents','purchaseOrders'].includes(resource) && id && ['pdf','original','view','html'].includes(action)) {
         const doc = resource === 'documents' ? ledger.document(id) : orderById(ledger, id);
         return documentResponse(response, ledger, doc, mode, action, url.searchParams, pdfRenderer);
@@ -330,9 +333,21 @@ function createServer(options = {}) {
     }
   });
   let updateTimer;
+  let backupTimer;
+  const saveCopy = () => {
+    try {
+      const ledger = getLedger('live');
+      backups.run(ledger.store, ledger.today());
+    } catch (error) { console.error('Sauvegarde automatique :', error.message); }
+  };
   const checkUpdates = () => updates.check().catch(error => console.error('Mise à jour :', error.message));
   server.prepareData = prepareData;
   server.on('listening', () => {
+    if (backups) {
+      saveCopy();
+      backupTimer = setInterval(saveCopy, 60 * 60 * 1000);
+      backupTimer.unref();
+    }
     if (!updates.status().enabled) return;
     checkUpdates();
     updateTimer = setInterval(checkUpdates, 15 * 60 * 1000);
@@ -340,6 +355,7 @@ function createServer(options = {}) {
   });
   server.on('close', () => {
     clearInterval(updateTimer);
+    clearInterval(backupTimer);
     disconnectData();
   });
   return server;
