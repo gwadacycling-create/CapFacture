@@ -347,6 +347,39 @@ dd { margin:0; font-size:12.5px; font-variant-numeric:tabular-nums; color:var(--
 .editor-line-head .delete-line { margin-left:auto; }
 .line-count { width:19px; height:19px; display:grid; place-items:center; background:var(--tint); border-radius:4px; font-size:12px; }
 .line-numbers { display:grid; grid-template-columns:repeat(auto-fit,minmax(96px,1fr)); gap:6px; margin-top:8px; }
+.size-split { margin-top:10px; padding-top:9px; border-top:1px dashed var(--line); }
+.size-split-head { display:flex; flex-wrap:wrap; gap:4px 9px; align-items:baseline; font-size:12.5px; }
+.size-line { margin-top:7px; }
+.size-line b { font-size:12px; }
+.size-cells { display:grid; grid-template-columns:repeat(auto-fill,minmax(64px,1fr)); gap:6px; margin-top:5px; }
+.size-cell { display:grid; gap:3px; font-size:12px; font-weight:650; min-width:0; }
+.size-cell span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.size-cell input { width:100%; }
+.size-cell small { color:var(--muted); font-weight:400; font-size:11px; }
+.split-wrong [data-split-total] { color:var(--danger); font-weight:650; }
+.editor-line>.size-split:first-child { margin-top:0; padding-top:0; border-top:0; }
+.dialog-body>.size-split:first-of-type { margin-top:0; padding-top:0; border-top:0; }
+.stock-total { margin:11px 0; font-weight:650; }
+.preset-row { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.btn-small { min-height:30px; padding:4px 10px; font-size:12px; }
+.stock-actions { display:flex; flex-wrap:wrap; gap:7px; justify-content:flex-end; }
+.stock-body { padding:0 18px 15px; display:grid; gap:10px; font-size:13px; }
+.stock-grid { display:grid; gap:10px; }
+.stock-row b { font-size:12.5px; }
+.stock-cells { display:flex; flex-wrap:wrap; gap:7px; margin-top:4px; }
+.stock-cell { min-width:66px; padding:7px 10px; border:1px solid var(--line); border-radius:9px; text-align:center; }
+.stock-cell small { display:block; color:inherit; font-size:11.5px; }
+.stock-cell strong { font-size:17px; font-variant-numeric:tabular-nums; }
+.stock-cell.low { background:var(--status-pending-bg); color:var(--status-pending-ink); border-color:transparent; }
+.stock-cell.none { background:var(--status-overdue-bg); color:var(--status-overdue-ink); border-color:transparent; }
+.stock-history,.stock-impact ul { list-style:none; margin:0; padding:0; }
+.stock-history li,.stock-impact li { display:flex; justify-content:space-between; gap:12px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
+.stock-history small { display:block; color:var(--muted); }
+.stock-impact { margin-bottom:12px; }
+@media (max-width:640px) {
+  .stock-card .card-head { flex-direction:column; }
+  .stock-actions { justify-content:flex-start; }
+}
 .editor-totals { display:flex; flex-wrap:wrap; justify-content:flex-end; column-gap:16px; row-gap:6px; padding:12px 0 0; font-size:12px; }
 .editor-totals span { display:flex; gap:4px; }
 .editor-totals strong { font-variant-numeric:tabular-nums; }

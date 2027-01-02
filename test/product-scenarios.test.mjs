@@ -229,7 +229,7 @@ test('La migration v2 rend les références internes uniques et conserve les mon
     const ref = next.record('purchaseRefs','tmp');
     assert.equal(ref.productId,'two');
     check(calculatePurchase(ref).taxes.vat.amount,'102.00');
-    assert.equal(next.db.prepare('PRAGMA user_version').get().user_version,3);
+    assert.equal(next.db.prepare('PRAGMA user_version').get().user_version,4);
   } finally { next.db.close(); }
 });
 

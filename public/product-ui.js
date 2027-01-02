@@ -3,6 +3,8 @@ import { countryChoices, countryName } from './country.mjs';
 import { jpegImage } from './images.js';
 import { currencies, readCalculation } from './purchase-cost.mjs';
 import { scenarioForm, comparison, euros, pct } from './product-scenario.js';
+import { stockFields, bindStockFields, stockValues, stockCard, stockLine } from './stock-ui.js';
+import { stockStarted } from './stock.mjs';
 import { orderFields, refreshOrder, orderInputs, orderEstimate, offerText } from './supplier-ui.js';
 
 const section = (title,controls,attrs = '') => `<section class="form-section" ${attrs}><h3>${title}</h3><div class="form-grid">${controls}</div></section>`;
@@ -85,14 +87,14 @@ export function productForm(ctx,id) {
     ${selectField('Pays d’expédition','dispatch',countryChoices,data.dispatch,'','Celui du fournisseur')}
     ${field('Unité','unit',data.unit || 'u')}
     ${field('Coût HT (€)','cost',centsText(data.cost),'text',decimals)}</div></details>`;
-  const form = ctx.formDialog(id ? 'Modifier la fiche produit' : 'Nouveau produit',identity + trade + billing + more,
+  const form = ctx.formDialog(id ? 'Modifier la fiche produit' : 'Nouveau produit',identity + trade + billing + stockFields(data) + more,
     'Enregistrer',async form => {
       const values = Object.fromEntries([...new FormData(form)].filter(([name]) => !name.startsWith('buy-')));
       const file = form.elements.photoFile.files[0];
       const photo = file ? await jpegImage(file,'une photo',580) : values.removePhoto ? '' : undefined;
-      const { photoFile, removePhoto, price, cost, rate, internalRef, ...other } = values;
+      const { photoFile, removePhoto, price, cost, rate, internalRef, sizes, colors, stockMode, lowStock, ...other } = values;
       const result = await ctx.mutate('catalog' + (id ? '/' + id : ''),id ? 'PUT' : 'POST',{
-        ...other, unit:other.unit.trim() || 'u', internalRef:internalRef.trim() || undefined, photo, price:cents(price,'Prix de vente'),
+        ...other, ...stockValues({ sizes,colors,stockMode,lowStock }), unit:other.unit.trim() || 'u', internalRef:internalRef.trim() || undefined, photo, price:cents(price,'Prix de vente'),
         cost:cents(cost,'Coût'), rate:cents(rate,'TVA'), purchase:purchaseFrom(form,data)
       },'Fiche produit enregistrée.');
       if (!id) ctx.go('catalog/' + result.id);
@@ -151,6 +153,7 @@ export function productForm(ctx,id) {
   form.addEventListener('input',refreshSummary);
   input('orderFeeMode').addEventListener('change',refreshSummary);
   refreshSupplier(true);
+  bindStockFields(form,!!id && stockStarted(state.stock,data));
   return form;
 }
 
@@ -175,10 +178,11 @@ export function productRows(state,items,{ market,channel,sort }) {
       const offer = state.purchaseRefs.find(ref => ref.id === product.defaultPurchaseId);
       const supplier = offer && state.suppliers.find(item => item.id === offer.supplierId);
       const details = [product.internalRef || product.sku,product.category,supplier?.name].filter(Boolean).join(' · ');
+      const stock = stockLine(state,product);
       const cost = stockCost ? euros(stockCost) : estimate ? 'Incomplet' : product.cost ? money(product.cost) + ' · fiche' : '—';
       return `<tr><td><a href="#catalog/${esc(product.id)}" class="cell-title row-title">
         ${product.hasPhoto ? `<img class="product-thumb" src="${jpegUrl(state,product.id)}" alt="">` : ''}
-        <span><strong>${esc(product.name)}</strong>${details ? '<small>' + esc(details) + '</small>' : ''}</span></a></td>
+        <span><strong>${esc(product.name)}</strong>${details ? '<small>' + esc(details) + '</small>' : ''}${stock ? '<small class="stock-line">' + esc(stock) + '</small>' : ''}</span></a></td>
         <td>${cost}</td><td>${price ? euros(price) + ' ' + sale.basis.toUpperCase() : product.price ? money(product.price) + ' HT · fiche' : '—'}</td>
         <td>${euros(sale?.atPrice?.margin)}</td><td>${pct(sale?.atPrice?.marginRate)}</td>
         <td>${product.archived ? tagged('draft','Archivé') : sale?.available ? tagged(sale.tone,sale.badge) :
@@ -220,7 +224,7 @@ export function productPage(state,product,heading) {
       <div><h2>Prix dans tes devis et factures</h2>${product.price ? `<p class="profile-main">${money(product.price)} HT</p>
         <p>${money(withTax(product))} TTC avec ${esc(comma(product.rate / 100))} % de TVA</p>` : '<p>Pas encore de prix. Calcule-le ci-dessous.</p>'}
         ${product.description ? '<p>' + esc(product.description) + '</p>' : ''}</div>
-    </div>` +
+    </div>` + stockCard(state,product) +
     (product.type === 'goods' && !product.archived ? scenarioForm(state,product,refs.filter(activeRef),saved) : '') +
     (saved ? `<details class="card product-section more-options saved-calculations"><summary>Calculs enregistrés</summary>
       <div class="card-head"><div><h2>Dernier calcul enregistré</h2>

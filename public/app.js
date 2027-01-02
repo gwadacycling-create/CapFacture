@@ -4,6 +4,7 @@ import { recordForm, documentForm, movementForm, decisionForm, settingsForm, set
 import { countryChoices } from './country.mjs';
 import { supplierRows, supplierPage, comparisonPage, referenceForm, referenceDetail } from './supplier-ui.js';
 import { productRows, productPage, refsFor } from './product-ui.js';
+import { stockForm, stockImpact, impactNotice, linesWithoutSizes, lowProducts } from './stock-ui.js';
 import { bindProductPage, historyDetail } from './product-scenario.js';
 import { fiscalPage, bindFiscalPage, rateForm } from './fiscal-ui.js';
 import { markets, channels } from './purchase-cost.mjs';
@@ -272,6 +273,7 @@ const countLabel = (count, singular, plural) => count + ' ' + (count === 1 ? sin
 
 function dashboardBanner(invoices, late) {
   const soon = shiftDay(state.today, 7);
+  const low = lowProducts(state);
   const reminder = state.docs.filter(doc => doc.kind === 'quote' && doc.state === 'issued' && !doc.archived &&
     doc.due >= state.today && (doc.issued <= shiftDay(state.today,-7) || doc.due <= soon)).length;
   const due = invoices.filter(doc => doc.due >= state.today && doc.due <= soon)
@@ -282,6 +284,7 @@ function dashboardBanner(invoices, late) {
         <li><a href="#quotes"><strong>${countLabel(reminder,'devis à relancer','devis à relancer')}</strong></a></li>
         <li><a href="#invoices${due[0] ? '/' + esc(due[0].id) : ''}"><strong>${countLabel(due.length,'échéance dans les 7 jours','échéances dans les 7 jours')}</strong>
         ${due[0] ? ' · première le ' + date(due[0].due) : ''}</a></li>
+        ${low.length ? `<li><a href="#catalog${low.length === 1 ? '/' + esc(low[0].id) : ''}"><strong>${countLabel(low.length,'produit à réassortir','produits à réassortir')}</strong></a></li>` : ''}
       </ul></div>${button('Masquer le bandeau','toggle-banner','','hero-link')}</section>`;
 }
 
@@ -371,6 +374,14 @@ function marginCard(doc) {
   return `<section class="card side-card"><h2>Estimation interne</h2>${body}</section>`;
 }
 
+function sizesNotice(doc) {
+  if (doc.kind === 'credit' || doc.kind === 'deposit' || doc.kind === 'progress') return '';
+  const missing = linesWithoutSizes(state,doc);
+  if (!missing.length || (doc.number && (doc.kind !== 'quote' || state.docs.some(item => item.sourceId === doc.id && item.kind === 'final')))) return '';
+  return `<div class="info-box"><span>Tailles pas encore précisées pour ${missing.map(line => '<b>' + esc(line.name) + '</b>').join(', ')}.
+    ${doc.kind === 'quote' ? 'Tu pourras les remplir en transformant le devis en facture.' : 'Clique sur « Modifier » pour les ajouter avant d’émettre.'}</span></div>`;
+}
+
 function docDetail(doc) {
   const quote = doc.kind === 'quote';
   const credit = doc.kind === 'credit';
@@ -404,7 +415,7 @@ function docDetail(doc) {
   return `<a class="text-link back-link" href="#${quote ? 'quotes' : 'invoices'}">${icon('back',17)} ${quote ? 'Tous les devis' : 'Toutes les factures'}</a>` +
     heading(doc.title, (doc.number || 'Brouillon') + ' · ' + docName(doc), controls.join('')) +
     (doc.ownClient ? `<div class="info-box warning" role="alert"><span>Le client choisi, <b>${esc(doc.buyer.name)}</b>, est ta propre entreprise (même SIREN). Modifie le brouillon et choisis le client qui achète. Pour afficher ce nom comme vendeur, renseigne « Nom commercial » dans Paramètres.</span></div>` : '') +
-    `<div class="detail-grid"><iframe class="document-preview" title="Aperçu du document" src="${resource}/view"></iframe>
+    sizesNotice(doc) + `<div class="detail-grid"><iframe class="document-preview" title="Aperçu du document" src="${resource}/view"></iframe>
     <div class="detail-aside"><section class="card side-card"><h2>Actions</h2>${pdf}${doc.hasOriginal ? `<a class="btn" href="${resource}/original">${icon('download',17)} Original émis</a>` : ''}${recipientView}
     ${doc.number ? `<a class="btn" href="${resource}/html">${icon('download',17)} Télécharger la vue HTML</a>` : ''}
     ${doc.status === 'paid' ? `<a class="btn" href="${resource}/pdf?copie=reglement">${icon('download',17)} Copie PDF avec règlement</a>` : ''}
@@ -771,6 +782,8 @@ const actions = {
   },
   'new-record': element => recordForm(context(),element.dataset.kind),
   'edit-record': element => recordForm(context(),element.dataset.kind,element.dataset.id),
+  'stock-receipt': element => stockForm(context(),element.dataset.id,'receipt'),
+  'stock-count': element => stockForm(context(),element.dataset.id,'count'),
   'choose-supplier': element => {
     const choice = recordForm(context(),'catalog',element.dataset.id).elements['buy-choice'];
     choice.scrollIntoView({block:'center'});
@@ -842,7 +855,7 @@ const actions = {
     const doc = byId(state.docs,element.dataset.id);
     formDialog('Émettre ' + (doc.kind === 'quote' ? 'le devis' : doc.kind === 'credit' ? 'l’avoir' : 'la facture'),
       `<p>Un numéro définitif sera attribué le ${date(state.today)} et les données du document seront verrouillées.</p>
-      <div class="info-box">${esc(doc.title)} <strong>${money(doc.totals.gross)}</strong></div>`,'Émettre',
+      <div class="info-box">${esc(doc.title)} <strong>${money(doc.totals.gross)}</strong></div>${impactNotice(doc.number ? [] : stockImpact(state,doc))}`,'Émettre',
       () => mutate('documents/' + doc.id + '/issue','POST',undefined,'Document émis.'));
   },
   'discard': element => {
