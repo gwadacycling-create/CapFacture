@@ -1,5 +1,5 @@
 import { $, esc, money, compact, date, decimal, total, names, clientTypes, statusNames, ranges, paths,
-  icon, button, iconButton, tagged, avatar, link, empty, select, selectField, interval, shiftMonth, shiftDay, mailto } from './ui.js';
+  icon, button, iconButton, tagged, avatar, link, empty, select, selectField, interval, shiftMonth, shiftDay } from './ui.js';
 import { recordForm, documentForm, movementForm, decisionForm, settingsForm, settingsPayload, expenseFamilies } from './forms.js';
 import { countryChoices } from './country.mjs';
 import { supplierRows, supplierPage, comparisonPage, referenceForm, referenceDetail } from './supplier-ui.js';
@@ -11,6 +11,7 @@ import { markets, channels } from './purchase-cost.mjs';
 import { removalPlan, quoteCanBeArchived } from './removal.mjs';
 import { purchaseOrderForm, purchaseOrderPage, receiveForm, orderExpenseForm } from './purchase-order-ui.js';
 import { applyTheme, appearanceForm, bindAppearance } from './appearance-ui.js';
+import { mailForm, connectForm, disconnectForm, mailSettings, lastMail } from './mail-ui.js';
 
 const url = new URL(location.href);
 let mode = url.searchParams.get('mode') === 'live' ? 'live' : 'demo';
@@ -404,23 +405,14 @@ function docDetail(doc) {
   const resource = base() + 'documents/' + doc.id;
   const pdf = `<a class="btn" href="${resource}/pdf">${icon('download',17)} Télécharger le PDF</a>`;
   const recipientView = `<a class="btn" href="${resource}/view" target="_blank" rel="noopener">${icon('external',17)} Vue destinataire</a>`;
-  const email = mailto(doc.buyer.email, docName(doc) + ' ' + doc.number + ' · ' + doc.title,
-    'Bonjour,\n\nVeuillez trouver ci-joint votre document ' + doc.number +
-    '.\n\n' + (doc.seller.tradeName || doc.seller.name));
-  const overdue = mailto(doc.buyer.email, 'Relance de paiement · ' + doc.number,
-    'Bonjour,\n\nSauf erreur de notre part, la facture ' + doc.number + ', arrivée à échéance le ' + date(doc.due) +
-    ', présente un solde de ' + money(doc.balance) + '.\n\nPourriez-vous nous indiquer la date de règlement prévue ? ' +
-    'Si votre paiement est déjà parti, merci de ne pas tenir compte de ce message.\n\nCordialement,\n' +
-    (doc.seller.tradeName || doc.seller.name));
   return `<a class="text-link back-link" href="#${quote ? 'quotes' : 'invoices'}">${icon('back',17)} ${quote ? 'Tous les devis' : 'Toutes les factures'}</a>` +
     heading(doc.title, (doc.number || 'Brouillon') + ' · ' + docName(doc), controls.join('')) +
     (doc.ownClient ? `<div class="info-box warning" role="alert"><span>Le client choisi, <b>${esc(doc.buyer.name)}</b>, est ta propre entreprise (même SIREN). Modifie le brouillon et choisis le client qui achète. Pour afficher ce nom comme vendeur, renseigne « Nom commercial » dans Paramètres.</span></div>` : '') +
     sizesNotice(doc) + `<div class="detail-grid"><iframe class="document-preview" title="Aperçu du document" src="${resource}/view"></iframe>
-    <div class="detail-aside"><section class="card side-card"><h2>Actions</h2>${pdf}${doc.hasOriginal ? `<a class="btn" href="${resource}/original">${icon('download',17)} Original émis</a>` : ''}${recipientView}
+    <div class="detail-aside"><section class="card side-card"><h2>Actions</h2>${doc.number ? button('Envoyer par e-mail','send-mail','mail','',actionId(doc.id)) : ''}
+    ${doc.number && doc.status === 'late' ? button('Envoyer une relance','send-reminder','mail','',actionId(doc.id)) : ''}${lastMail(state.mails[doc.id])}${pdf}${doc.hasOriginal ? `<a class="btn" href="${resource}/original">${icon('download',17)} Original émis</a>` : ''}${recipientView}
     ${doc.number ? `<a class="btn" href="${resource}/html">${icon('download',17)} Télécharger la vue HTML</a>` : ''}
     ${doc.status === 'paid' ? `<a class="btn" href="${resource}/pdf?copie=reglement">${icon('download',17)} Copie PDF avec règlement</a>` : ''}
-    ${doc.number ? `<a class="btn" href="${esc(email)}">${icon('mail',17)} Préparer l’e-mail</a>` : ''}
-    ${doc.number && doc.status === 'late' ? `<a class="btn" href="${esc(overdue)}">${icon('mail',17)} Préparer une relance</a>` : ''}
     ${['quote','invoice'].includes(doc.kind) ? button('Dupliquer en brouillon','duplicate','quotes','',actionId(doc.id)) : ''}
     ${!doc.number ? button('Supprimer le brouillon','discard','trash','danger',actionId(doc.id)) : ''}
     ${quoteCanBeArchived(doc) ? button(doc.archived ? 'Remettre dans la liste' : 'Archiver ce devis','archive-quote','archive','',actionId(doc.id)) : ''}
@@ -605,6 +597,7 @@ function settingsPage() {
   return heading('Paramètres','Identité, mentions des documents et sauvegarde des données.') +
     `<div class="settings-grid"><div>${appearanceForm(state.appearance.theme)}${settingsForm(state)}</div><aside class="card side-card">
     <h2>Mises à jour</h2><div id="update-settings"></div>
+    ${mailSettings(state)}
     <h2>Fiscalité des produits</h2>${link('TVA, barèmes et seuil de marge','settings/taxes')}
     <h2>Sauvegarde locale</h2>${backupStatus()}<p>Télécharge une copie de la base ${mode === 'demo' ? 'de démonstration' : 'de ton entreprise'}.</p>
     <a class="btn" href="${base()}backup">${icon('download',17)} Sauvegarder la base</a>
@@ -874,6 +867,10 @@ const actions = {
       if (current().id === doc.id) go(doc.kind === 'quote' ? 'quotes' : 'invoices');
     });
   },
+  'send-mail': element => mailForm(context,element.dataset.id),
+  'send-reminder': element => mailForm(context,element.dataset.id,true),
+  'connect-mail': () => connectForm(context()),
+  'disconnect-mail': () => disconnectForm(context()),
   'accept': element => decisionForm(context(),byId(state.docs,element.dataset.id),'accepted'),
   'refuse': element => decisionForm(context(),byId(state.docs,element.dataset.id),'refused'),
   'receipt': element => movementForm(context(),byId(state.docs,element.dataset.id),'receipt'),
