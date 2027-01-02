@@ -3,8 +3,8 @@ import { $, $$, esc, options, field, area, selectField, icon, names, statusNames
 import { clientForm, supplierForm } from './contacts.js';
 import { productForm } from './product-ui.js';
 import { jpegImage } from './images.js';
-import { splitEditor, readSplit, stockHint } from './stock-ui.js';
-import { hasVariants, pieces, sumQty } from './stock.mjs';
+import { splitEditor, readSplit, stockHint, sizeSetup, bindSizeSetup } from './stock-ui.js';
+import { pieces, sumQty } from './stock.mjs';
 
 const projectStates = ['planned', 'active', 'finished'].map(state => [state, statusNames[state]]);
 const regimeOptions = [['franchise','Franchise en base'],['standard','TVA facturée'],['reverse','Autoliquidation'],['exempt','Exonération']];
@@ -102,7 +102,7 @@ function lineRow(line = {}, settings, state) {
       ${number('TVA (%)', 'rate', valueOr(line.rate,settings.rate)/100, '.01', '100')}
       ${number('Coût HT (€)', 'cost', (line.cost || 0)/100)}
     </div>
-    ${splitEditor(state, product, line.split)}${stockHint(state, product) ? '<p class="muted form-note">' + esc(stockHint(state, product)) + '</p>' : ''}
+    ${splitEditor(state, product, line.split) || sizeSetup(product)}${stockHint(state, product) ? '<p class="muted form-note">' + esc(stockHint(state, product)) + '</p>' : ''}
   </div>`;
 }
 
@@ -219,9 +219,10 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
         (state.stockMoves.some(move => move.documentId === source.id) ? ' Une annulation totale remet les pièces en stock. Un avoir partiel ne change pas le stock.' : '') :
         kind === 'deposit' ? 'Le pourcentage s’applique au total du devis, avec sa ventilation de TVA.' : '';
     const sized = kind !== 'final' ? [] : source.lines.map(line => ({ line, product: line.productId && state.catalog.find(item => item.id === line.productId) }))
-      .filter(({ line, product }) => product && (hasVariants(product) || line.split?.length));
+      .filter(({ line, product }) => product && (product.type === 'goods' || line.split?.length));
     lines = kind === 'final' ? `<p class="info-box">${explanation}</p>` + sized.map(({ line, product }) =>
-      `<div class="editor-line" data-split-line="${esc(line.key)}" data-expected="${line.qty}">${splitEditor(state, product, doc?.splits?.[line.key] || line.split, line.name)}</div>`).join('') :
+      `<div class="editor-line" data-split-line="${esc(line.key)}" data-expected="${line.qty}" data-product="${esc(product.id)}">${splitEditor(state, product, doc?.splits?.[line.key] || line.split, line.name) ||
+        '<strong>' + esc(line.name) + '</strong>' + sizeSetup(product)}</div>`).join('') :
       section('Calcul du document', number(caption, 'percentage', defaultPercentage, '.01', '100') +
         (explanation ? `<p class="muted form-note">${explanation}</p>` : '')) + progress;
   }
@@ -286,17 +287,19 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
       refreshLines(form);
       refreshOptions();
     });
+    bindSizeSetup(form, ctx, () => refreshLines(form));
     filteredProjects();
     refreshLines(form);
     refreshOptions();
   } else {
-    const refreshSplits = () => $$('[data-split-line]', form).forEach(row => {
+    const refreshSplits = () => $$('[data-split-line]', form).filter(row => $('[data-split]', row)).forEach(row => {
       const total = sumQty(readSplit(row));
       const expected = Number(row.dataset.expected);
       $('[data-split-total]', row).textContent = total ? pieces(total) + ' sur ' + pieces(expected) : pieces(expected) + ' à répartir, facultatif';
       row.classList.toggle('split-wrong', total > 0 && total !== expected);
     });
     form.addEventListener('input', refreshSplits);
+    bindSizeSetup(form, ctx, refreshSplits);
     refreshSplits();
   }
   return form;

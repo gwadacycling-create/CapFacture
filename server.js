@@ -10,7 +10,7 @@ const { seed } = require('./lib/demo');
 const { readPreferences, savePreferences } = require('./lib/interface-preferences');
 const { renderPdf } = require('./lib/document-pdf');
 const { renderDocument, policy: documentPolicy } = require('./lib/document-template');
-const { orderById, draftOrder, issueOrder, discardOrder } = require('./lib/purchase-order');
+const { orderById, draftOrder, issueOrder, discardOrder, receiveOrder, cancelReceipt } = require('./lib/purchase-order');
 const { createRegistry } = require('./lib/registry');
 const { createDailyBackup } = require('./lib/daily-backup');
 const { createUpdates, prepareLegacy, windowsInstallation } = require('./lib/windows-updates');
@@ -23,7 +23,7 @@ const assets = new Map([
   ['/ui.js', ['ui.js', 'text/javascript; charset=utf-8']],
   ['/icon.svg', ['icon.svg', 'image/svg+xml']]
 ]);
-for (const name of ['contacts.js','supplier-ui.js','country.mjs','purchase-cost.mjs','removal.mjs','stock.mjs','stock-ui.js','product-ui.js','product-scenario.js','fiscal-ui.js','images.js','purchase-order-ui.js','appearance-ui.js','interface-theme.mjs']) {
+for (const name of ['contacts.js','supplier-ui.js','country.mjs','purchase-cost.mjs','removal.mjs','stock.mjs','stock-ui.js','product-ui.js','product-scenario.js','fiscal-ui.js','images.js','purchase-order-ui.js','purchase-receipt.mjs','appearance-ui.js','interface-theme.mjs']) {
   assets.set('/' + name, [name, 'text/javascript; charset=utf-8']);
 }
 
@@ -266,6 +266,10 @@ function createServer(options = {}) {
         if (method === 'DELETE' && id && !action) {
           transact(() => discardOrder(ledger, id));
           return json(response, { ok: true });
+        }
+        if (method === 'POST' && id && ['receive','cancel-receipt'].includes(action)) {
+          const values = await body(request);
+          return json(response, transact(() => action === 'receive' ? receiveOrder(ledger, id, values) : cancelReceipt(ledger, id, values.receiptId)));
         }
         if (method === 'POST' && id && action === 'issue') {
           return json(response, transact(() => {

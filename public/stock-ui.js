@@ -4,7 +4,7 @@ import { colorsOf, hasVariants, leavesStock, lowVariants, parseChoices, pieces, 
 
 const presets = [['Adulte','XS, S, M, L, XL, XXL'],['Enfant','4 ans, 6 ans, 8 ans, 10 ans, 12 ans, 14 ans'],['Taille unique','']];
 const reasons = { receipt:'Pièces reçues', count:'Comptage', sale:'Vente', return:'Retour en stock' };
-const piecesLabel = qty => pieces(qty) + (Math.abs(qty) > 1000 ? ' pièces' : ' pièce');
+export const piecesLabel = qty => pieces(qty) + (Math.abs(qty) > 1000 ? ' pièces' : ' pièce');
 const signed = qty => (qty > 0 ? '+' : qty < 0 ? '−' : '') + pieces(Math.abs(qty));
 const productOf = (state,id) => state.catalog.find(item => item.id === id);
 
@@ -81,8 +81,10 @@ export function stockCard(state,product) {
     <div class="stock-body">${started ? stockGrid(rows,product) : ''}
       ${history.length ? `<details class="more-options"><summary>Historique du stock</summary><ul class="stock-history">${history.slice(0,60).map(({ move,items }) => {
         const doc = state.docs.find(item => item.id === move.documentId);
+        const order = !doc && move.originId && state.purchaseOrders.find(item => item.id === move.originId);
         const detail = hasVariants(product) || items.length > 1 ? items.map(item => variantLabel(item,product) + ' ' + signed(item.qty)).join(', ') : '';
-        return `<li><span>${date(move.day)} · ${esc(reasons[move.reason])}${doc ? ' · ' + link(doc.number,'invoices/' + doc.id) : ''}
+        return `<li><span>${date(move.day)} · ${esc(move.reason === 'receipt' && move.qty < 0 ? 'Réception annulée' : reasons[move.reason])}${doc ? ' · ' + link(doc.number,'invoices/' + doc.id) :
+          order ? ' · ' + link(order.number,'suppliers/' + order.supplierId + '/' + order.id) : ''}
           <small>${esc([detail,move.note].filter(Boolean).join(' · '))}</small></span>
           <strong>${esc(signed(sumQty(items)))}</strong></li>`;
       }).join('')}</ul></details>` : ''}</div></section>`;
@@ -160,6 +162,58 @@ export function splitEditor(state,product,split = [],label = 'Tailles') {
         <input type="number" inputmode="numeric" step="1" min="0" max="99999" data-split-input data-size="${esc(item.size)}" data-color="${esc(item.color)}"
           value="${entered.has(variantKey(item)) ? esc(entered.get(variantKey(item)) / 1000) : ''}" aria-label="${esc(variantLabel(item,product))}">
         ${shown ? `<small>${esc(pieces(stock.get(variantKey(item)) || 0))} en stock</small>` : ''}</label>`).join('')}</div></div>`).join('')}</div>`;
+}
+
+// Un produit sans taille dans sa fiche : on les ajoute sans quitter le devis ou la commande.
+export function sizeSetup(product) {
+  if (product?.type !== 'goods' || hasVariants(product)) return '';
+  return `<div class="size-split" data-size-setup><button type="button" class="btn btn-small" data-size-open>${icon('plus',15)} Ajouter les tailles</button>
+    <div data-size-panel hidden><div class="form-grid">
+      <label class="field"><span>Tailles, séparées par une virgule</span><input type="text" data-new-sizes placeholder="Ex. S, M, L, XL" autocomplete="off"></label>
+      <label class="field"><span>Couleurs (facultatif)</span><input type="text" data-new-colors placeholder="Ex. Noir, Rose" autocomplete="off"></label></div>
+      <div class="preset-row">${presets.filter(([,value]) => value).map(([label,value]) =>
+        `<button type="button" class="btn btn-small" data-new-preset="${esc(value)}">${label}</button>`).join('')}
+        <button type="button" class="btn btn-small primary" data-size-apply>Afficher les cases</button></div>
+      <p class="muted form-note">Ces tailles seront gardées dans la fiche du produit.</p></div></div>`;
+}
+
+export function bindSizeSetup(form,ctx,refresh) {
+  const tell = text => { $('[data-error]',form).textContent = text; };
+  const apply = async box => {
+    const id = box.closest('[data-product]').dataset.product;
+    const product = productOf(ctx.state,id);
+    const sizes = parseChoices($('[data-new-sizes]',box).value);
+    const colors = parseChoices($('[data-new-colors]',box).value);
+    if (!sizes.length && !colors.length) return tell('Écris au moins une taille, par exemple S, M, L.');
+    const submit = $('[data-size-apply]',box);
+    submit.disabled = true;
+    tell('');
+    try { await ctx.mutate('catalog/' + id,'PUT',{ ...product,sizes,colors },'Tailles ajoutées à la fiche du produit.'); }
+    catch (error) { submit.disabled = false; return tell(error.message); }
+    Object.assign(product,{ sizes,colors });
+    for (const row of $$('[data-product]',form).filter(item => item.dataset.product === id)) {
+      const setup = $('[data-size-setup]',row);
+      if (setup) setup.outerHTML = splitEditor(ctx.state,product);
+    }
+    refresh();
+  };
+  form.addEventListener('click',event => {
+    const box = event.target.closest('[data-size-setup]');
+    if (!box) return;
+    const preset = event.target.closest('[data-new-preset]');
+    if (event.target.closest('[data-size-open]')) {
+      event.target.closest('[data-size-open]').hidden = true;
+      $('[data-size-panel]',box).hidden = false;
+      $('[data-new-sizes]',box).focus();
+    } else if (preset) $('[data-new-sizes]',box).value = preset.dataset.newPreset;
+    else if (event.target.closest('[data-size-apply]')) apply(box);
+  });
+  // « Entrée » affiche les cases au lieu d'enregistrer tout le document.
+  form.addEventListener('keydown',event => {
+    if (event.key !== 'Enter' || !event.target.matches('[data-new-sizes],[data-new-colors]')) return;
+    event.preventDefault();
+    apply(event.target.closest('[data-size-setup]'));
+  });
 }
 
 export const readSplit = container => $$('[data-split-input]',container).map(input => ({ size:input.dataset.size,color:input.dataset.color,

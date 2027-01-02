@@ -1,5 +1,6 @@
 import { $, $$, esc, field, selectField, button, iconButton, icon, link, empty, avatar, date, tagged } from './ui.js';
 import { countryName } from './country.mjs';
+import { orderStatus } from './purchase-receipt.mjs';
 import { currencies, deliveryModes, incoterms, taxFields, feeFields, calculatePurchase, normalizeCosts, orderTotal } from './purchase-cost.mjs';
 
 const routes = Object.fromEntries(deliveryModes);
@@ -125,7 +126,7 @@ export function supplierPage(state, supplier, heading) {
     ${supplier.archived ? tagged('draft','Fournisseur archivé') : ''}</section>
     ${orders.length ? `<section class="card side-card"><h2>Bons de commande</h2>
       ${orders.map(order => '<div class="linked-order">' + link((order.number || 'Brouillon') + ' · ' + order.title, 'suppliers/' + supplier.id + '/' + order.id) +
-        (order.number ? '' : iconButton('Supprimer le brouillon ' + order.title,'discard-order','trash',attr('data-id',order.id))) + '</div>').join('')}</section>` : ''}
+        (order.number ? tagged(orderStatus(order).id,orderStatus(order).label) : iconButton('Supprimer le brouillon ' + order.title,'discard-order','trash',attr('data-id',order.id))) + '</div>').join('')}</section>` : ''}
     </div></div>`;
 }
 

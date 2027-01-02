@@ -9,7 +9,7 @@ import { bindProductPage, historyDetail } from './product-scenario.js';
 import { fiscalPage, bindFiscalPage, rateForm } from './fiscal-ui.js';
 import { markets, channels } from './purchase-cost.mjs';
 import { removalPlan, quoteCanBeArchived } from './removal.mjs';
-import { purchaseOrderForm, purchaseOrderPage } from './purchase-order-ui.js';
+import { purchaseOrderForm, purchaseOrderPage, receiveForm, orderExpenseForm } from './purchase-order-ui.js';
 import { applyTheme, appearanceForm, bindAppearance } from './appearance-ui.js';
 
 const url = new URL(location.href);
@@ -637,7 +637,7 @@ function render() {
   else if (route === 'suppliers' && id) {
     const supplier = byId(state.suppliers,id);
     const order = state.purchaseOrders.find(item => item.id === selection && item.supplierId === id);
-    view = supplier ? (order ? purchaseOrderPage(order, heading, base()) : supplierPage(state,supplier,heading)) :
+    view = supplier ? (order ? purchaseOrderPage(state, order, heading, base()) : supplierPage(state,supplier,heading)) :
       empty('Fournisseur introuvable','Consulte les fournisseurs de cet espace.',link('Revenir','suppliers'));
   }
   else {
@@ -795,6 +795,14 @@ const actions = {
     formDialog('Émettre le bon de commande',
       '<p>Un numéro de bon de commande sera attribué et le PDF sera conservé.</p>', 'Émettre',
       () => mutate('purchaseOrders/' + order.id + '/issue', 'POST', undefined, 'Bon de commande émis.'));
+  },
+  'receive-order': element => receiveForm(context(), element.dataset.id),
+  'order-expense': element => orderExpenseForm(context(), element.dataset.id),
+  'cancel-receipt': element => {
+    const order = byId(state.purchaseOrders, element.dataset.id);
+    formDialog('Annuler cette réception ?', `<p>Les pièces ajoutées au stock par cette réception seront retirées.</p>
+      ${state.expenses.some(expense => expense.orderId === order.id) ? '<p>La dépense ne change pas. Corrige-la dans Dépenses si besoin.</p>' : ''}`, 'Retirer les pièces',
+      () => mutate('purchaseOrders/' + order.id + '/cancel-receipt', 'POST', { receiptId: element.dataset.receipt }, 'Réception annulée.'));
   },
   'new-purchase': element => referenceForm(context(),element.dataset.supplier),
   'edit-purchase': element => referenceForm(context(),element.dataset.supplier,element.dataset.id),
