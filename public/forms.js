@@ -3,6 +3,8 @@ import { $, $$, esc, options, field, area, selectField, icon, names, statusNames
 import { clientForm, supplierForm } from './contacts.js';
 import { productForm } from './product-ui.js';
 import { jpegImage } from './images.js';
+import { splitEditor, readSplit, stockHint } from './stock-ui.js';
+import { hasVariants, pieces, sumQty } from './stock.mjs';
 
 const projectStates = ['planned', 'active', 'finished'].map(state => [state, statusNames[state]]);
 const regimeOptions = [['franchise','Franchise en base'],['standard','TVA facturée'],['reverse','Autoliquidation'],['exempt','Exonération']];
@@ -76,8 +78,16 @@ export function recordForm(ctx, kind, id) {
     form => mutate(kind + (data.id ? '/' + data.id : ''), data.id ? 'PUT' : 'POST', transform(raw(form)), 'Fiche enregistrée.'));
 }
 
-function lineRow(line = {}, settings) {
-  return `<div class="editor-line" data-type="${esc(line.type || '')}">
+// Une ligne garde le lien avec sa fiche produit. Les anciennes lignes le retrouvent par la désignation exacte.
+function lineProduct(state, line) {
+  const name = (line.name || '').trim().toLocaleLowerCase('fr');
+  return line.productId ? state.catalog.find(item => item.id === line.productId) :
+    name ? state.catalog.find(item => !item.archived && item.name.trim().toLocaleLowerCase('fr') === name) : undefined;
+}
+
+function lineRow(line = {}, settings, state) {
+  const product = lineProduct(state, line);
+  return `<div class="editor-line" data-type="${esc(line.type || product?.type || '')}" data-product="${esc(product?.id || '')}">
     <div class="editor-line-head"><span class="line-count"></span><strong>Article ou prestation</strong>
     <button class="icon-btn delete-line" type="button" aria-label="Retirer la ligne" data-line-remove>${icon('trash',16)}</button></div>
     <div class="form-grid">
@@ -92,19 +102,29 @@ function lineRow(line = {}, settings) {
       ${number('TVA (%)', 'rate', valueOr(line.rate,settings.rate)/100, '.01', '100')}
       ${number('Coût HT (€)', 'cost', (line.cost || 0)/100)}
     </div>
+    ${splitEditor(state, product, line.split)}${stockHint(state, product) ? '<p class="muted form-note">' + esc(stockHint(state, product)) + '</p>' : ''}
   </div>`;
 }
 
 function readLines(form) {
   return $$('.editor-line', form).map(row => {
     const read = name => $('input[name="' + name + '"]', row).value;
-    return { name: read('lineName'), description: read('lineDescription'), unit: read('unit'),
+    return { productId: row.dataset.product, split: readSplit(row), name: read('lineName'), description: read('lineDescription'), unit: read('unit'),
       qty: cents(read('qty'), 'Quantité', 1000), price: cents(read('price'), 'Prix'),
       discount: cents(read('discount'), 'Remise'), rate: cents(read('rate'), 'TVA'), cost: cents(read('cost'), 'Coût') };
   });
 }
 function refreshLines(form) {
-  $$('.editor-line', form).forEach((row, i) => { $('.line-count', row).textContent = i + 1; });
+  $$('.editor-line', form).forEach((row, i) => {
+    $('.line-count', row).textContent = i + 1;
+    if (!$('[data-split]', row)) return;
+    // Dès qu'une taille est remplie, la quantité de la ligne est leur total.
+    const total = sumQty(readSplit(row));
+    const qty = $('input[name="qty"]', row);
+    if (total) qty.value = total / 1000;
+    qty.readOnly = total > 0;
+    $('[data-split-total]', row).textContent = total ? pieces(total) + ' au total' : 'facultatif, tu peux les ajouter plus tard';
+  });
   const result = $('[data-estimate]', form);
   try {
     let ht = 0;
@@ -181,7 +201,7 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
       .map(item => [item.id, item.name + ' · ' + (item.price ? money(item.price) : 'prix à calculer')]);
     lines = `<section class="form-section"><div class="section-title"><h3>Lignes du document</h3>
       <select aria-label="Ajouter depuis le catalogue" data-catalog>${options(available, '', 'Ajouter depuis le catalogue')}</select></div>
-      <div data-lines>${(doc?.lines || [{}]).map(line => lineRow(line, settings)).join('')}</div>
+      <div data-lines>${(doc?.lines || [{}]).map(line => lineRow(line, settings, state)).join('')}</div>
       <button type="button" class="btn" data-line-add>${icon('plus',17)} Ajouter une ligne</button>
       <div class="editor-totals" data-estimate></div></section>`;
   } else {
@@ -195,9 +215,13 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
         return number(line.name + ' (%)', 'progress-' + line.key, custom == null ? '' : custom/100, '.01', '100');
       }).join('')}</div></details>`;
     const explanation = firstInvoice ? 'La facture reprend toutes les lignes et les prix du devis accepté.' : kind === 'final' ? 'Les acomptes, situations et avoirs émis sur le devis sont pris en compte dans le solde.' :
-      kind === 'credit' ? 'L’avoir reprend les taux de TVA de la facture et se limite au montant restant à créditer.' :
+      kind === 'credit' ? 'L’avoir reprend les taux de TVA de la facture et se limite au montant restant à créditer.' +
+        (state.stockMoves.some(move => move.documentId === source.id) ? ' Une annulation totale remet les pièces en stock. Un avoir partiel ne change pas le stock.' : '') :
         kind === 'deposit' ? 'Le pourcentage s’applique au total du devis, avec sa ventilation de TVA.' : '';
-    lines = kind === 'final' ? `<p class="info-box">${explanation}</p>` :
+    const sized = kind !== 'final' ? [] : source.lines.map(line => ({ line, product: line.productId && state.catalog.find(item => item.id === line.productId) }))
+      .filter(({ line, product }) => product && (hasVariants(product) || line.split?.length));
+    lines = kind === 'final' ? `<p class="info-box">${explanation}</p>` + sized.map(({ line, product }) =>
+      `<div class="editor-line" data-split-line="${esc(line.key)}" data-expected="${line.qty}">${splitEditor(state, product, doc?.splits?.[line.key] || line.split, line.name)}</div>`).join('') :
       section('Calcul du document', number(caption, 'percentage', defaultPercentage, '.01', '100') +
         (explanation ? `<p class="muted form-note">${explanation}</p>` : '')) + progress;
   }
@@ -208,6 +232,7 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
       if (!source) data.lines = readLines(form);
       else {
         data.percentage = kind === 'final' ? 10000 : cents(data.percentage, 'Pourcentage');
+        data.splits = Object.fromEntries($$('[data-split-line]', form).map(row => [row.dataset.splitLine, readSplit(row)]).filter(([, split]) => split.length));
         data.progress = {};
         if (kind === 'progress') for (const line of source.lines) {
           const value = val(form, 'progress-' + line.key);
@@ -241,7 +266,7 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
     form.elements.clientId.addEventListener('change', filteredProjects);
     form.addEventListener('click', event => {
       if (event.target.closest('[data-line-add]')) {
-        $('[data-lines]', form).insertAdjacentHTML('beforeend', lineRow({}, settings));
+        $('[data-lines]', form).insertAdjacentHTML('beforeend', lineRow({}, settings, state));
         $$('input[name="lineName"]', form).at(-1).focus();
       }
       const remove = event.target.closest('[data-line-remove]');
@@ -253,7 +278,7 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
       const selected = state.catalog.find(item => item.id === event.target.value);
       if (!selected) return;
       const lines = $('[data-lines]', form);
-      const html = lineRow(selected, settings);
+      const html = lineRow({ ...selected, productId: selected.id }, settings, state);
       const existing = $$('.editor-line', form);
       if (existing.length === 1 && !$('input[name="lineName"]', existing[0]).value) lines.innerHTML = html;
       else lines.insertAdjacentHTML('beforeend', html);
@@ -264,6 +289,15 @@ export function documentForm(ctx, kind, id, sourceId, defaultClient = '') {
     filteredProjects();
     refreshLines(form);
     refreshOptions();
+  } else {
+    const refreshSplits = () => $$('[data-split-line]', form).forEach(row => {
+      const total = sumQty(readSplit(row));
+      const expected = Number(row.dataset.expected);
+      $('[data-split-total]', row).textContent = total ? pieces(total) + ' sur ' + pieces(expected) : pieces(expected) + ' à répartir, facultatif';
+      row.classList.toggle('split-wrong', total > 0 && total !== expected);
+    });
+    form.addEventListener('input', refreshSplits);
+    refreshSplits();
   }
   return form;
 }

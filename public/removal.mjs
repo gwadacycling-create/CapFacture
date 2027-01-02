@@ -1,7 +1,7 @@
 // Règle commune au serveur et à l'interface. Une fiche liée à une vente ou à d'autres fiches est archivée,
 // les autres sont supprimées définitivement.
 const counted = (count, one, many) => count ? count + ' ' + (count > 1 ? many : one) : '';
-const listed = parts => parts.filter(Boolean).join(' et ');
+const listed = parts => parts.filter(Boolean).join(', ').replace(/, ([^,]*)$/,' et $1');
 const key = value => String(value || '').trim().toLocaleLowerCase('fr');
 const sale = doc => !!doc.number && (doc.kind === 'quote' ? doc.state === 'accepted' : doc.kind !== 'credit');
 
@@ -9,7 +9,7 @@ export const removableKinds = ['clients','suppliers','catalog','purchaseRefs','p
 
 // Les lignes d'un document gardent une copie du produit. La vente se retrouve donc par la désignation.
 export const saleOf = (product, docs) =>
-  docs.find(doc => sale(doc) && doc.lines.some(line => key(line.name) === key(product.name)));
+  docs.find(doc => sale(doc) && doc.lines.some(line => line.productId === product.id || key(line.name) === key(product.name)));
 
 export const quoteCanBeArchived = doc => doc.kind === 'quote' && !!doc.number && doc.state !== 'accepted';
 
@@ -41,7 +41,8 @@ export function removalPlan(kind, item, data) {
     const sold = saleOf(item,data.docs);
     if (sold) return { archive:true, reason:'Ce produit est déjà vendu, dans le document ' + sold.number + '.' };
     const extra = listed([counted(data.purchaseRefs.filter(ref => ref.productId === item.id).length,'offre fournisseur','offres fournisseur'),
-      counted(data.calculationHistory.filter(entry => entry.productId === item.id).length,'calcul de prix','calculs de prix')]);
+      counted(data.calculationHistory.filter(entry => entry.productId === item.id).length,'calcul de prix','calculs de prix'),
+      (data.stock || []).some(row => row.productId === item.id) ? 'son stock' : '']);
     return { archive:false, reason:(extra ? 'Seront aussi supprimés : ' + extra + '. ' : '') + 'Tes devis et factures ne changent pas.' };
   }
   return { archive:false, reason:'' };

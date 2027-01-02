@@ -160,7 +160,7 @@ test('La migration v3 garde tous les calculs et ne déverrouille que ceux d’un
   old.db.close();
   const next = new Store(filename,'live');
   try {
-    assert.equal(next.db.prepare('PRAGMA user_version').get().user_version,3);
+    assert.equal(next.db.prepare('PRAGMA user_version').get().user_version,4);
     assert.deepEqual(next.calculationHistory().map(item => item.id).sort(),['a','b']);
     assert.throws(() => next.removeCalculations('one'),/verrouillé/);
     next.transaction(() => { next.remove('catalog','one'); next.removeCalculations('one'); });

@@ -23,7 +23,7 @@ const assets = new Map([
   ['/ui.js', ['ui.js', 'text/javascript; charset=utf-8']],
   ['/icon.svg', ['icon.svg', 'image/svg+xml']]
 ]);
-for (const name of ['contacts.js','supplier-ui.js','country.mjs','purchase-cost.mjs','removal.mjs','product-ui.js','product-scenario.js','fiscal-ui.js','images.js','purchase-order-ui.js','appearance-ui.js','interface-theme.mjs']) {
+for (const name of ['contacts.js','supplier-ui.js','country.mjs','purchase-cost.mjs','removal.mjs','stock.mjs','stock-ui.js','product-ui.js','product-scenario.js','fiscal-ui.js','images.js','purchase-order-ui.js','appearance-ui.js','interface-theme.mjs']) {
   assets.set('/' + name, [name, 'text/javascript; charset=utf-8']);
 }
 
@@ -227,6 +227,10 @@ function createServer(options = {}) {
       if (resource === 'catalog' && id && action === 'calculations' && method === 'POST') {
         const values = await body(request);
         return json(response,ledger.store.transaction(() => ledger.saveProductCalculation(id,values)),201);
+      }
+      if (resource === 'catalog' && id && action === 'stock' && method === 'POST') {
+        const values = await body(request);
+        return json(response,ledger.store.transaction(() => ledger.saveStock(id,values)),201);
       }
       if (resource === 'calculations' && id && !action && method === 'GET') {
         const saved = ledger.store.calculation(id);
